@@ -1,0 +1,32 @@
+<resources>
+    <string-array name="depth_entries">
+        <item>Deep (best battery)</item>
+        <item>Light (experimental)</item>
+    </string-array>
+    <string-array name="depth_values">
+        <item>deep</item>
+        <item>light</item>
+    </string-array>
+    <string-array name="idle_entries">
+        <item>24 hours (recommended)</item>
+        <item>12 hours</item>
+        <item>6 hours</item>
+        <item>Stock: 1 hour, then 2, 4 … (has killed suspended games)</item>
+    </string-array>
+    <string-array name="idle_values">
+        <item>24</item>
+        <item>12</item>
+        <item>6</item>
+        <item>0</item>
+    </string-array>
+    <string-array name="backend_entries">
+        <item>Automatic</item>
+        <item>AYN root service (nothing else to install)</item>
+        <item>Shizuku</item>
+    </string-array>
+    <string-array name="backend_values">
+        <item>auto</item>
+        <item>pservice</item>
+        <item>shizuku</item>
+    </string-array>
+</resources>
