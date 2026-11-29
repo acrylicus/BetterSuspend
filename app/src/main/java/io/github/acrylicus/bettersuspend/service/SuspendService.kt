@@ -103,10 +103,13 @@ class SuspendService : Service() {
     }
 }
 
+/** Starts the service at boot, and again after an update (installing one stops the old process). */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val cfg = Store.of(context).config.value
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED && cfg.enabled && cfg.startAtBoot) SuspendService.start(context)
+        val boot = intent.action == Intent.ACTION_BOOT_COMPLETED && cfg.startAtBoot
+        val updated = intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+        if (cfg.enabled && (boot || updated)) SuspendService.start(context)
     }
 }
 
