@@ -101,9 +101,9 @@ private fun Hero(cfg: Config, st: Status, busy: Boolean, onToggle: (Boolean) -> 
         noRoot && !cfg.enabled -> "Needs root access" to ((st.rootProblem ?: "The Thor's built-in root service didn't answer.") +
             " Or start Shizuku and allow BetterSuspend (Settings › Root access).")
         problem -> (if (cfg.enabled) "Needs attention" else "Couldn't switch on") to st.error
-        !cfg.enabled -> "Off" to "The Thor sleeps the stock way: Doze stays off."
+        !cfg.enabled -> "Off" to "The Thor sleeps the stock way, with no deep sleep."
         cfg.forceDoze -> "Ready" to "Close the lid: deep sleep starts after ${grace(cfg.graceS)}, and your game stays put."
-        else -> "Ready" to "Doze is on and starts on Android's own schedule."
+        else -> "Ready" to "Deep sleep starts on Android's own schedule, after about an hour."
     }
     val container = when {
         problem -> MaterialTheme.colorScheme.errorContainer
@@ -144,6 +144,6 @@ private fun warnings(cfg: Config, st: Status): List<Pair<String, Boolean>> = bui
     if (!cfg.enabled) return@buildList
     if (cfg.enabled && !st.service && st.loaded) add("The background service isn't running. It restarts when you open BetterSuspend; if this stays, switch it off and on." to true)
     if (g != null && !g.protected) add("Not yet on Game Assistant's keep list, so its app cleaning could stop BetterSuspend." to false)
-    if (cfg.deep && !cfg.blockRecompile) add("The idle-time recompile block is off, so only light Doze is used." to false)
-    if (cfg.idleHours == 0 && cfg.useDeep) add("Stock maintenance windows have killed suspended games in testing." to false)
+    if (cfg.deep && !cfg.blockRecompile) add("The recompile block is off, so only light sleep is used: deep sleep would close your game." to false)
+    if (cfg.idleHours == 0 && cfg.useDeep) add("With Stock catch-up, Android's wake-ups have closed suspended games in testing." to false)
 }

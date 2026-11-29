@@ -30,7 +30,7 @@ fun LidScreen(model: Model) {
         item {
             Section("Lid") {
                 SwitchRow("Stay asleep under a closed lid", cfg.lidFalseWake, { model.set("lid_false_wake", it) }, Icons.Outlined.Laptop,
-                    "If a button press wakes the Thor while the lid is shut, it goes straight back to sleep and nothing is restored.")
+                    "If a button press wakes the Thor while the lid is shut, it goes straight back to sleep, and Wi-Fi and the rest stay off.")
                 RowDivider()
                 SwitchRow("Charge normally with the lid closed", cfg.lidChargeSeparation, { model.set("lid_charge_sep", it) },
                     Icons.Outlined.BatteryChargingFull,

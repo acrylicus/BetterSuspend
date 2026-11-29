@@ -160,7 +160,7 @@ private fun Welcome(onAccept: () -> Unit) {
                 item {
                     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Bullet("Deep sleep a few seconds after the lid closes: days of standby instead of about one.")
+                            Bullet("Deep sleep a few seconds after the lid closes: days of standby instead of about one day.")
                             Bullet("Wi-Fi, Bluetooth and background apps can pause while it sleeps, and come back on wake.")
                             Bullet("Uses the Thor's own root service. Switching it off puts everything back to stock.")
                         }

@@ -37,7 +37,7 @@ fun SleepScreen(model: Model) {
         item {
             Section("Deep sleep") {
                 SwitchRow("Deep sleep when the screen turns off", cfg.forceDoze, { model.set("force_doze", it) }, Icons.Outlined.Bedtime,
-                    if (cfg.forceDoze) "Starts after the grace period below." else "Doze is on, but starts on Android's schedule (about an hour).")
+                    if (cfg.forceDoze) "Starts after the grace period below." else "Off: Android starts deep sleep on its own, after about an hour.")
                 RowDivider()
                 val presets = listOf(0 to "Now", 5 to "5 s", 10 to "10 s", 30 to "30 s", 60 to "1 min", 300 to "5 min")
                 ChoiceRow(
@@ -63,11 +63,11 @@ fun SleepScreen(model: Model) {
                     "Controllers and headphones disconnect while it sleeps.")
                 RowDivider()
                 SwitchRow("Turn on Battery Saver", cfg.sleepSaver, { model.set("sleep_saver", it) }, Icons.Outlined.BatterySaver,
-                    "Without its dark-theme switch, which would restart open apps and your game.")
+                    "Its dark theme stays off: switching themes restarts open apps, including your game.")
             }
         }
         item {
-            Section("Only do those when", footer = "Applies to the while-asleep list, paused apps and syncs. Deep sleep always runs.") {
+            Section("Only do these when", footer = "Applies to the while-asleep list, paused apps and syncs. Deep sleep always runs.") {
                 SwitchRow("Not charging", cfg.skipCharging, { model.set("cond_skip_charging", it) }, Icons.Outlined.BatteryChargingFull)
                 RowDivider()
                 BatteryRow(cfg.batteryBelow) { model.set("cond_battery_below", it) }

@@ -54,11 +54,11 @@ fun SettingsScreen(model: Model, requestShizuku: () -> Unit) {
         item {
             Section("Protection", footer = "These keep a suspended game alive in deep sleep on the Thor.") {
                 SwitchRow("Block the idle-time app recompile", cfg.blockRecompile, { model.set("block_recompile", it) }, Icons.Outlined.Build,
-                    "Qualcomm's recompile when deep sleep starts is what kills a game a minute after the lid closes.")
+                    "When deep sleep starts, Qualcomm's software recompiles apps, and the memory that takes closes a suspended game. This stops it.")
                 RowDivider()
-                ChoiceRow("First maintenance window", listOf(24 to "24 h", 12 to "12 h", 6 to "6 h", 0 to "Stock"), cfg.idleHours,
+                ChoiceRow("First catch-up after", listOf(24 to "24 h", 12 to "12 h", 6 to "6 h", 0 to "Stock"), cfg.idleHours,
                     { model.set("idle_hours", it.toString()) },
-                    subtitle = "Android's catch-up bursts set off the low-memory killer. Stock opens one after an hour.")
+                    subtitle = "While asleep, Android wakes now and then to run everything it held back, and that rush can close your game. This sets when the first one comes. Stock is about an hour.")
                 RowDivider()
                 SwitchRow("Pause after a firmware update", cfg.fwGuard, { model.set("fw_guard", it) }, Icons.Outlined.Shield,
                     "The fixes depend on this firmware. After an update, deep sleep stays off until you switch it on again.")
@@ -120,7 +120,7 @@ fun SettingsScreen(model: Model, requestShizuku: () -> Unit) {
                 RowDivider()
                 InfoRow("Copy diagnostics", null, Icons.Outlined.ContentCopy, "Settings, status and recent sleeps, for a bug report") { model.copyDiagnostics() }
                 RowDivider()
-                InfoRow("Revert everything to stock", null, Icons.Outlined.RestartAlt, "Doze off, stock settings, BetterSuspend switched off") { confirmRevert = true }
+                InfoRow("Revert everything to stock", null, Icons.Outlined.RestartAlt, "Switch off and put the Thor's own settings back") { confirmRevert = true }
             }
         }
         item {
@@ -140,7 +140,7 @@ fun SettingsScreen(model: Model, requestShizuku: () -> Unit) {
         confirmButton = { TextButton(onClick = { model.revertToStock(); confirmRevert = false }) { Text("Revert") } },
         dismissButton = { TextButton(onClick = { confirmRevert = false }) { Text("Cancel") } },
         title = { Text("Revert everything to stock?") },
-        text = { Text("Doze goes off, the recompile and maintenance-window settings go back to the Thor's defaults, and BetterSuspend is switched off.") }
+        text = { Text("BetterSuspend switches off, and every system setting it changed goes back to how the Thor shipped.") }
     )
 }
 

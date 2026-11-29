@@ -128,7 +128,7 @@ class Model(app: Application) : AndroidViewModel(app) {
                 // Switching on records this firmware as the one the settings were applied on.
                 store.build = st.build
                 val out = gate.enable()
-                store.lastError = if (out.ok) "" else "Could not switch on, Doze is off: ${out.text}"
+                store.lastError = if (out.ok) "" else "Couldn't switch on, so deep sleep is off: ${out.text}"
                 if (out.ok) {
                     store.set("enabled", true)
                     SuspendService.start(c)

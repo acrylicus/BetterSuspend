@@ -142,7 +142,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             // Started with the screen already off (updated or restarted mid-sleep): no screen-off
             // broadcast will come, so pick the sleep up here. Re-forcing, the lid check and the
             // session all depend on it.
-            log("Started while asleep: picking the sleep up")
+            log("Restarted while asleep: carrying on with the sleep")
             graceLock.acquire((cfg().graceS + 30) * 1000L)
             screenOff()
         }
@@ -152,7 +152,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         if (out.text.contains("did not stick") && gate().backend?.label == "Shizuku (adb)")
             "Shizuku through adb isn't allowed to set the recompile block on this Thor (SELinux is enforcing), so deep sleep is off. " +
                 "Switch off \"Block the idle-time app recompile\" in Settings to use light sleep instead; your game stays open with it."
-        else "Settings not applied, Doze is off: ${out.text}"
+        else "Settings not applied, so deep sleep is off: ${out.text}"
 
     // ---------------------------------------------------------------- screen off
     fun onScreenOff() {
@@ -198,12 +198,12 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             if (!continuing && cfg.syncBefore && cfg.apps.isNotEmpty() && why == null) runSync("before sleep", asleep = true)
             if (pm.isInteractive) return
             if (cfg.sleepActionsOn) {
-                if (why != null) { if (!continuing) log("Sleep actions skipped: $why") } else runSleepActions(cfg)
+                if (why != null) { if (!continuing) log("Left Wi-Fi, Bluetooth and apps alone: $why") } else runSleepActions(cfg)
             }
             if (cfg.forceDoze) {
                 val out = gate.force()
                 forced = out.ok
-                report(if (out.ok) "" else "Doze not forced, Doze is off: ${out.text}")
+                report(if (out.ok) "" else "Deep sleep couldn't start, so it's off: ${out.text}")
                 if (out.ok && !continuing) log("Deep sleep started")
                 if (!out.ok) log("Couldn't start deep sleep: ${out.text}")
             }
@@ -298,9 +298,12 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         if (restoreTries++ < 6) {
             restoreRetry = later(10) { if (pm.isInteractive && sleepStart == 0L) restoreAll(why) }
         } else {
-            val what = (failed + if (needUnforce) listOf("forced Doze") else emptyList()).joinToString()
-            log("Couldn't put back $what. Trying again on the next wake.")
-            report("Couldn't put back $what")
+            val what = listOfNotNull(
+                failed.takeIf { it.isNotEmpty() }?.let { "couldn't put back ${it.joinToString()}" },
+                "couldn't end deep sleep".takeIf { needUnforce },
+            ).joinToString("; ").replaceFirstChar { it.uppercase() }
+            log("$what. Trying again on the next wake.")
+            report(what)
         }
     }
 
