@@ -1,6 +1,8 @@
 package io.github.acrylicus.bettersuspend.service
 
 import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -10,6 +12,7 @@ import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.SystemClock
+import io.github.acrylicus.bettersuspend.R
 import io.github.acrylicus.bettersuspend.data.Config
 import io.github.acrylicus.bettersuspend.data.Ledger
 import io.github.acrylicus.bettersuspend.data.Log
@@ -20,6 +23,9 @@ import io.github.acrylicus.bettersuspend.doze.DozeGate
 import io.github.acrylicus.bettersuspend.lid.Lid
 import io.github.acrylicus.bettersuspend.root.Out
 import io.github.acrylicus.bettersuspend.sleep.AdbWifiAction
+import io.github.acrylicus.bettersuspend.sleep.AllowAction
+import io.github.acrylicus.bettersuspend.sleep.AppCloser
+import io.github.acrylicus.bettersuspend.sleep.Wakeups
 import io.github.acrylicus.bettersuspend.sleep.Apps
 import io.github.acrylicus.bettersuspend.sleep.BatterySaverAction
 import io.github.acrylicus.bettersuspend.sleep.BluetoothAction
@@ -28,6 +34,7 @@ import io.github.acrylicus.bettersuspend.sleep.Env
 import io.github.acrylicus.bettersuspend.sleep.SleepAction
 import io.github.acrylicus.bettersuspend.sleep.WifiAction
 import io.github.acrylicus.bettersuspend.sleep.settle
+import io.github.acrylicus.bettersuspend.ui.MainActivity
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.ScheduledFuture
@@ -70,6 +77,9 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     private var forced = false
     private var continuing = false     // a screen-off that follows a false wake under the lid
     private var reforces = 0
+    private val sessionActions = mutableListOf<String>()  // what this sleep switched off, for Stats
+    private var wakeBefore: Map<String, Int>? = null       // kernel wake-up counts at sleep start
+    private var shuttingDown = false
     private var lastReforce = 0L
     private var afterWakeSync: Future<*>? = null
     @Volatile private var syncCancel = false
@@ -90,6 +100,10 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         Apps.all.filter { it.id in cfg.apps } + listOf(BatterySaverAction, BluetoothAction, AdbWifiAction, WifiAction)
 
     private val everyAction: List<SleepAction> = Apps.all + listOf(BatterySaverAction, BluetoothAction, AdbWifiAction, WifiAction)
+
+    /** The action a Ledger entry belongs to, including per-app ones ("allow:<package>"). */
+    private fun actionFor(id: String): SleepAction? =
+        if (id.startsWith(AllowAction.PREFIX)) AllowAction(id.removePrefix(AllowAction.PREFIX)) else everyAction.firstOrNull { it.id == id }
 
     fun post(block: () -> Unit) { worker.execute { runCatching(block).onFailure { log("Error: $it") } } }
 
@@ -178,6 +192,8 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             plugged = pluggedIn()
             charged = false
             reforces = 0
+            sessionActions.clear()
+            wakeBefore = Wakeups.snapshot(env())
         }
         forced = false
         pending?.cancel(false)
@@ -200,6 +216,8 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             if (cfg.sleepActionsOn) {
                 if (why != null) { if (!continuing) log("Left Wi-Fi, Bluetooth and apps alone: $why") } else runSleepActions(cfg)
             }
+            // apps the user keeps running go on the allow list whatever the conditions say
+            runActions(AllowAction.all(cfg))
             if (cfg.forceDoze) {
                 val out = gate.force()
                 forced = out.ok
@@ -208,6 +226,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
                 if (!out.ok) log("Couldn't start deep sleep: ${out.text}")
             }
             if (!continuing && cfg.syncPeriodic && cfg.apps.isNotEmpty() && why == null) schedulePeriodic(cfg)
+            if (!continuing && cfg.lowBatteryOff > 0) scheduleBatteryCheck()
             if (pm.isInteractive) onScreenOn()
         } finally {
             if (graceLock.isHeld) graceLock.release()
@@ -215,16 +234,26 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     }
 
     private fun runSleepActions(cfg: Config) {
+        val done = runActions(actions(cfg)).toMutableList()
+        val closed = runCatching { AppCloser.close(env(), cfg) }.getOrDefault(emptyList())
+        if (closed.isNotEmpty()) done += "closed ${closed.joinToString()}"
+        if (done.isNotEmpty()) log("Asleep: ${done.joinToString()}")
+        done.forEach { if (it !in sessionActions) sessionActions += it }
+    }
+
+    /** Applies each wanted action not already in effect; returns how the changes read in the log. */
+    private fun runActions(list: List<SleepAction>): List<String> {
+        val cfg = cfg()
         val env = env()
         val done = mutableListOf<String>()
-        for (a in actions(cfg)) {
+        for (a in list) {
             if (!a.wanted(cfg)) continue
             if (a.id in Ledger.get(store)) continue  // still changed from an earlier sleep
             val before = runCatching { a.sleep(env) }.getOrNull() ?: continue
             Ledger.put(store, a.id, before)
             if (a.asleep.isNotEmpty()) done += a.asleep
         }
-        if (done.isNotEmpty()) log("Asleep: ${done.joinToString()}")
+        return done
     }
 
     // ---------------------------------------------------------------- screen on
@@ -252,6 +281,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         continuing = false
         forced = false
         cancelPeriodic()
+        cancelBatteryCheck()
         needUnforce = true
         restoreTries = 0
         restoreAll("wake")
@@ -286,12 +316,12 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
                 }
                 continue
             }
-            val a = everyAction.firstOrNull { it.id == id }
+            val a = actionFor(id)
             if (a == null) { Ledger.remove(store, id); continue }
             if (runCatching { a.wake(env, before) }.getOrDefault(false)) {
                 Ledger.remove(store, id)
-                back += a.label
-            } else failed += a.label
+                if (a.label.isNotEmpty()) back += a.label
+            } else failed += a.label.ifEmpty { "an app's allow-list entry" }
         }
         if (back.isNotEmpty()) log("Awake: put back ${back.joinToString()}" + if (why == "wake") "" else " ($why)")
         if (failed.isEmpty() && !needUnforce) { report(""); return }
@@ -464,17 +494,88 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     /** Switched off in the app: end forced Doze and put back everything a sleep changed. */
     fun putBackEverything() {
         cancelPeriodic()
+        cancelBatteryCheck()
         val lid = lid()
         stopWatcher(lid)
         gate().unforce()
         val env = env()
         for ((id, before) in Ledger.get(store).entries.reversed()) {
             if (id == CHARGE_SEP) { if (before == "on") lid.setChargeSeparation(true) }
-            else everyAction.firstOrNull { it.id == id }?.let { a ->
+            else actionFor(id)?.let { a ->
                 if (runCatching { a.wake(env, before) }.getOrDefault(false) != true) log("Couldn't put back ${a.label}")
             }
             Ledger.remove(store, id)
         }
+    }
+
+    // ---------------------------------------------------------------- low battery
+    private fun batteryIntent() = PendingIntent.getBroadcast(
+        c, 2, Intent(c, AlarmReceiver::class.java).setAction(AlarmReceiver.CHECK_BATTERY),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    /** A check every 2 h while asleep, in case no battery update wakes the app in time. */
+    private fun scheduleBatteryCheck() {
+        c.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 2 * 3_600_000L, batteryIntent())
+    }
+
+    private fun cancelBatteryCheck() = c.getSystemService(AlarmManager::class.java).cancel(batteryIntent())
+
+    fun onBatteryCheck() {
+        periodicLock.acquire(60_000L)
+        post {
+            try {
+                if (sleepStart == 0L || pm.isInteractive) return@post
+                checkBattery(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY), pluggedIn())
+                if (!shuttingDown) scheduleBatteryCheck()
+            } finally {
+                if (periodicLock.isHeld) periodicLock.release()
+            }
+        }
+    }
+
+    /** Battery updates arrive on their own as the level drops; acted on only while asleep. */
+    fun onBatteryChanged(level: Int, plugged: Boolean) {
+        val cfg = cfg()
+        if (cfg.lowBatteryOff <= 0 || plugged || level > cfg.lowBatteryOff || sleepStart == 0L || shuttingDown) return
+        post { if (!pm.isInteractive) checkBattery(level, plugged) }
+    }
+
+    /**
+     * Too low while asleep: put back everything the sleep changed (Wi-Fi off, say, would outlast
+     * the reboot), then power off cleanly instead of running down to empty.
+     */
+    private fun checkBattery(level: Int, plugged: Boolean) {
+        val cfg = cfg()
+        if (cfg.lowBatteryOff <= 0 || plugged || level > cfg.lowBatteryOff || shuttingDown || pm.isInteractive) return
+        shuttingDown = true
+        Log.add(store, "Battery at $level% while asleep: putting things back and powering off")
+        store.prefs.edit().commit()
+        putBackEverything()
+        sh("sync; svc power shutdown")
+    }
+
+    // ---------------------------------------------------------------- summary
+    private fun postSummary(s: Session, usedPct: Int) {
+        val nm = c.getSystemService(NotificationManager::class.java)
+        val title = if (s.charged) "Slept ${hoursText(s.hours)} while charging"
+            else "Slept ${hoursText(s.hours)}, used ${if (usedPct <= 0) "under 1" else "$usedPct"}%"
+        val text = listOfNotNull(
+            s.pctPerHour?.let { "%.2f %%/h".format(it) },
+            s.deepSleepPct?.let { "CPU asleep $it%" },
+            s.wakes?.let { w -> "woke ${w}×" + if (s.wakeReasons.isEmpty()) "" else ": ${s.wakeReasons.joinToString()}" },
+        ).joinToString("  ·  ")
+        val open = PendingIntent.getActivity(c, 3, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        nm.notify(SUMMARY_ID, Notification.Builder(c, SUMMARY_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).build())
+    }
+
+    private fun hoursText(h: Double) = when {
+        h >= 1 -> "%.1f h".format(h)
+        else -> "%.0f min".format(h * 60)
     }
 
     // ---------------------------------------------------------------- stats
@@ -489,12 +590,18 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         val wasCharged = plugged || charged || pluggedIn() || usedMah < 0
         val rate = if (wasCharged || hours < 10.0 / 60 || sleepLevel <= 0 || sleepCharge <= 0) null
         else usedMah / (sleepCharge / 1000.0 * 100 / sleepLevel) * 100 / hours
-        Sessions.add(store, Session(start, start + realDelta, usedMah, rate, deep, wasCharged, reforces))
+        val wakes = Wakeups.since(wakeBefore, Wakeups.snapshot(env()))
+        val session = Session(start, start + realDelta, usedMah, rate, deep, wasCharged, reforces, sessionActions.toList(),
+            wakes?.first, wakes?.second ?: emptyList())
+        Sessions.add(store, session)
+        if (cfg().wakeSummary && hours >= 10.0 / 60) postSummary(session, sleepLevel - bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
     }
 
     companion object {
         private const val MAX_REFORCES = 5
         private const val MIN_REFORCE_GAP_MS = 10_000L
         private const val CHARGE_SEP = "chargesep"
+        const val SUMMARY_CHANNEL = "summary"
+        private const val SUMMARY_ID = 2
     }
 }

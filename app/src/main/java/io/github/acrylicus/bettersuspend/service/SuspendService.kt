@@ -33,6 +33,10 @@ class SuspendService : Service() {
                 PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> engine.onIdleModeChanged()
                 Intent.ACTION_POWER_CONNECTED -> engine.onPowerConnected()
                 ACTION_PERIODIC -> engine.onPeriodicSync()
+                Intent.ACTION_BATTERY_CHANGED -> engine.onBatteryChanged(
+                    intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, 100),
+                    intent.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0
+                )
             }
         }
     }
@@ -50,6 +54,7 @@ class SuspendService : Service() {
         running = true
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Status", NotificationManager.IMPORTANCE_MIN))
+        nm.createNotificationChannel(NotificationChannel(Engine.SUMMARY_CHANNEL, "After each sleep", NotificationManager.IMPORTANCE_LOW))
         startForeground(1, notification("Starting"))
         engine = Engine(this) { report(it) }
         registerReceiver(receiver, IntentFilter().apply {
@@ -58,6 +63,7 @@ class SuspendService : Service() {
             addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(ACTION_PERIODIC)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
         }, RECEIVER_NOT_EXPORTED)
         registerReceiver(keyMapper, IntentFilter(KeyMapperStateReceiver.ACTION), RECEIVER_EXPORTED)
         current = engine
@@ -132,7 +138,14 @@ class BootReceiver : BroadcastReceiver() {
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val engine = SuspendService.current
-        if (engine != null) engine.onPeriodicSync()
-        else if (Store.of(context).config.value.enabled) runCatching { SuspendService.start(context) }
+        when {
+            engine == null -> if (Store.of(context).config.value.enabled) runCatching { SuspendService.start(context) }
+            intent.action == CHECK_BATTERY -> engine.onBatteryCheck()
+            else -> engine.onPeriodicSync()
+        }
+    }
+
+    companion object {
+        const val CHECK_BATTERY = "io.github.acrylicus.bettersuspend.CHECK_BATTERY"
     }
 }

@@ -48,12 +48,18 @@ data class Config(
     val syncPeriodic: Boolean = false,
     val syncEveryH: Int = 6,
     val syncMinutes: Int = 5,
+    // any installed app
+    val allowApps: Set<String> = emptySet(),   // kept running through deep sleep
+    val closeApps: Set<String> = emptySet(),   // force-stopped at sleep
+    // after sleep, safety
+    val wakeSummary: Boolean = true,
+    val lowBatteryOff: Int = 0,                // power off at this level while asleep; 0 = never
     // misc
     val checkUpdates: Boolean = true,
 ) {
     // Deep Doze without the recompile block is the combination that kills suspended games.
     val useDeep get() = deep && blockRecompile
-    val sleepActionsOn get() = sleepWifi || sleepBluetooth || sleepSaver || apps.isNotEmpty()
+    val sleepActionsOn get() = sleepWifi || sleepBluetooth || sleepSaver || apps.isNotEmpty() || closeApps.isNotEmpty()
 }
 
 class Store private constructor(private val c: Context) {
@@ -100,6 +106,10 @@ class Store private constructor(private val c: Context) {
             syncPeriodic = getBoolean("sync_periodic", false),
             syncEveryH = getInt("sync_every_h", 6),
             syncMinutes = getInt("sync_minutes", 5),
+            allowApps = getStringSet("allow_apps", emptySet())!!.toSet(),
+            closeApps = getStringSet("close_apps", emptySet())!!.toSet(),
+            wakeSummary = getBoolean("wake_summary", true),
+            lowBatteryOff = getInt("low_battery_off", 0),
             checkUpdates = getBoolean("check_updates", true),
         )
     }
@@ -144,11 +154,14 @@ data class Session(
     val charged: Boolean = false,
     val reforces: Int = 0,
     val actions: List<String> = emptyList(),
+    val wakes: Int? = null,                  // times the CPU woke while asleep
+    val wakeReasons: List<String> = emptyList(),  // the top few, "Wi-Fi 8"
 ) {
     val hours get() = (end - start) / 3_600_000.0
     fun json() = JSONObject().put("s", start).put("e", end).put("mah", usedMah)
         .put("r", pctPerHour ?: JSONObject.NULL).put("d", deepSleepPct ?: JSONObject.NULL)
         .put("c", charged).put("f", reforces).put("a", JSONArray(actions))
+        .put("w", wakes ?: JSONObject.NULL).put("wr", JSONArray(wakeReasons))
 
     companion object {
         fun from(o: JSONObject) = Session(
@@ -156,7 +169,9 @@ data class Session(
             if (o.isNull("r")) null else o.getDouble("r"),
             if (o.isNull("d")) null else o.getInt("d"),
             o.optBoolean("c"), o.optInt("f"),
-            o.optJSONArray("a")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
+            o.optJSONArray("a")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
+            if (o.has("w") && !o.isNull("w")) o.getInt("w") else null,
+            o.optJSONArray("wr")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
         )
     }
 }

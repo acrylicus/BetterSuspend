@@ -12,6 +12,7 @@ import androidx.compose.material.icons.outlined.Battery3Bar
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.DirectionsWalk
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +82,21 @@ fun SleepScreen(model: Model) {
                     TimeButton("From ${clock(cfg.scheduleFrom)}", cfg.scheduleFrom) { model.set("cond_from", it) }
                     TimeButton("To ${clock(cfg.scheduleTo)}", cfg.scheduleTo) { model.set("cond_to", it) }
                 }
+            }
+        }
+        item {
+            Section("When it wakes") {
+                SwitchRow("Show a summary", cfg.wakeSummary, { model.set("wake_summary", it) }, Icons.Outlined.Notifications,
+                    "How long it slept, battery used and what woke it, in a notification.")
+            }
+        }
+        item {
+            Section("Safety", footer = "The game is closed, but Wi-Fi and everything else is put back first, so it starts up normally.") {
+                ChoiceRow(
+                    "Power off when the battery runs low", listOf(0 to "Never", 3 to "3%", 5 to "5%", 10 to "10%"),
+                    cfg.lowBatteryOff, { model.set("low_battery_off", it) },
+                    subtitle = "Only while asleep and not charging. Stops a forgotten Thor running down to empty."
+                )
             }
         }
     }

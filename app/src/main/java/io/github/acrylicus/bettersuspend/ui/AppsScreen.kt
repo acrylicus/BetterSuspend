@@ -51,6 +51,7 @@ fun AppsScreen(model: Model) {
     val syncers = list.filter { (a, pkg) -> a.syncs && a.id in cfg.apps && pkg != null }
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     Page("Apps", "Pause background apps while the Thor sleeps") {
+        item { AnyAppSection(model) }
         item {
             Section("Pause while asleep", footer = "Each app is put back exactly as it was on wake.") {
                 list.sortedBy { it.second == null }.forEachIndexed { i, (a, pkg) ->

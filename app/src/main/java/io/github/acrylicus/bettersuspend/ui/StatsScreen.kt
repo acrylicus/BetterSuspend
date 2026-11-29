@@ -1,6 +1,10 @@
 package io.github.acrylicus.bettersuspend.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -77,31 +81,92 @@ fun StatsScreen(model: Model) {
     )
 }
 
+/** Bars with their value on top; tap one to see that sleep's details under the chart. */
 @Composable
 private fun Chart(list: List<Session>) {
     val bar = MaterialTheme.colorScheme.secondary
     val latest = MaterialTheme.colorScheme.primary
+    val picked = MaterialTheme.colorScheme.tertiary
     val grid = MaterialTheme.colorScheme.outlineVariant
-    val max = (list.maxOf { it.pctPerHour!! }).coerceAtLeast(0.5)
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val measurer = rememberTextMeasurer()
+    var selected by remember(list) { mutableStateOf<Int?>(null) }
+    val max = list.maxOf { it.pctPerHour!! }.coerceAtLeast(0.5)
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(16.dp)) {
             Text("Battery used per hour asleep", style = MaterialTheme.typography.titleSmall)
-            Text("Oldest to newest. Scale: 0 to %.1f %%/h".format(max), style = MaterialTheme.typography.bodySmall,
+            Text("% per hour, oldest to newest. Tap a bar for details.", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(12.dp))
-            Canvas(Modifier.fillMaxWidth().height(120.dp)) {
-                drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height), 2f)
+            Canvas(
+                Modifier.fillMaxWidth().height(150.dp).pointerInput(list) {
+                    // the whole column above a bar is its tap target, not just the bar
+                    detectTapGestures { o ->
+                        val i = (o.x / (size.width.toFloat() / list.size)).toInt().coerceIn(0, list.lastIndex)
+                        selected = if (selected == i) null else i
+                    }
+                }
+            ) {
+                val room = 18.dp.toPx()  // above the tallest bar, for its label
+                val base = size.height
+                drawLine(grid, Offset(0f, base), Offset(size.width, base), 2f)
                 val slot = size.width / list.size
                 val w = (slot * 0.6f).coerceAtMost(28.dp.toPx())
                 list.forEachIndexed { i, s ->
-                    val h = (s.pctPerHour!! / max * (size.height - 4.dp.toPx())).toFloat().coerceAtLeast(2f)
+                    val v = s.pctPerHour!!
+                    val h = (v / max * (base - room)).toFloat().coerceAtLeast(2f)
                     drawRoundRect(
-                        if (i == list.lastIndex) latest else bar,
-                        topLeft = Offset(i * slot + (slot - w) / 2, size.height - h), size = Size(w, h),
+                        when (i) { selected -> picked; list.lastIndex -> latest; else -> bar },
+                        topLeft = Offset(i * slot + (slot - w) / 2, base - h), size = Size(w, h),
                         cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
                     )
+                    // every bar gets its value when it fits; on a crowded chart, the picked and latest ones still do
+                    val text = measurer.measure(barLabel(v), labelStyle)
+                    if (text.size.width <= slot || i == selected || i == list.lastIndex) {
+                        drawText(text, topLeft = Offset(i * slot + (slot - text.size.width) / 2, base - h - text.size.height - 2.dp.toPx()))
+                    }
                 }
             }
+            selected?.let { list.getOrNull(it) }?.let { s ->
+                Spacer(Modifier.height(12.dp))
+                SessionDetail(s)
+            }
+        }
+    }
+}
+
+private fun barLabel(v: Double) = when {
+    v >= 10 -> "%.0f".format(v)
+    v >= 1 -> "%.1f".format(v)
+    else -> "%.2f".format(v)
+}
+
+@Composable
+private fun SessionDetail(s: Session) {
+    val day = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
+    val time = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val sameDay = day.format(Date(s.start)) == day.format(Date(s.end))
+    val span = "${day.format(Date(s.start))}, ${time.format(Date(s.start))} to " +
+        (if (sameDay) "" else "${day.format(Date(s.end))}, ") + time.format(Date(s.end))
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(span, style = MaterialTheme.typography.titleSmall)
+            Text(
+                listOfNotNull(
+                    s.pctPerHour?.let { "%.2f %% per hour".format(it) },
+                    hours(s.hours),
+                    "%.0f mAh used".format(s.usedMah),
+                    s.deepSleepPct?.let { "CPU asleep $it%" },
+                    s.reforces.takeIf { it > 0 }?.let { "sent back to sleep $it×" },
+                ).joinToString("  ·  "),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            s.wakes?.let { w ->
+                Text("Woke $w×" + if (s.wakeReasons.isEmpty()) "" else ": ${s.wakeReasons.joinToString()}",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (s.actions.isNotEmpty()) Text("While asleep: ${s.actions.joinToString()}",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
