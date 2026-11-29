@@ -12,8 +12,8 @@ android {
         minSdk = 33
         // Android 13 is what the Thor runs; targeting it keeps foreground-service rules simple.
         targetSdk = 33
-        versionCode = 8
-        versionName = "1.0.3"
+        versionCode = 9
+        versionName = "1.0.4"
     }
     // Release signing comes from the environment (BS_KEYSTORE, BS_KEYSTORE_PASSWORD, BS_KEY_ALIAS,
     // BS_KEY_PASSWORD). Without them assembleRelease builds an unsigned APK.

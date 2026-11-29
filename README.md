@@ -7,12 +7,12 @@ Lets an AYN Thor sleep properly with the lid closed, without Android killing the
 | | |
 |---|---|
 | ![Home](docs/screens/home.png) | ![Sleep settings](docs/screens/sleep.png) |
-| ![Lid and dock](docs/screens/lid.png) | ![Stats](docs/screens/stats.png) |
-| ![Apps paused while asleep](docs/screens/apps.png) | ![First open](docs/screens/setup.png) |
+| ![Lid and dock](docs/screens/lid.png) | ![Stats: timeline of sleep and screen-on time](docs/screens/stats.png) |
+| ![Apps: any app kept running or closed while asleep](docs/screens/apps.png) | ![First open](docs/screens/setup.png) |
 
 ## Install
 
-1. Download **BetterSuspend-1.0.3.apk** from [Releases](https://github.com/acrylicus/BetterSuspend/releases/latest) and install it.
+1. Download **BetterSuspend-1.0.4.apk** from [Releases](https://github.com/acrylicus/BetterSuspend/releases/latest) and install it.
 2. Open it, tick **I understand…**, then pick **Use recommended settings** (or set it up yourself).
 3. Leave your game on the top screen and close the lid.
 
@@ -30,8 +30,10 @@ On top of that, all optional:
 
 - **While asleep:** Wi-Fi and Bluetooth off, Battery Saver on. Only what it changed is put back on wake.
 - **Lid and dock:** straight back to sleep if a button wakes it under a closed lid; sleep when the monitor is unplugged with the lid closed; Power puts a docked Thor to sleep; Charging Separation off while the lid is closed.
-- **Apps:** pauses Syncthing-Fork, BasicSync, RAOfflineProxy, Tailscale, RootlessJamesDSP and Key Mapper while asleep, with optional syncs before, after or during sleep.
-- **Stats:** battery used per sleep and the standby it works out to.
+- **Apps:** pick any installed app to keep running while asleep (notifications, downloads) or to close when it sleeps. Also pauses Syncthing-Fork, BasicSync, RAOfflineProxy, Tailscale, RootlessJamesDSP and Key Mapper, with optional syncs.
+- **Stats:** a timeline of sleep and screen-on time, coloured by how fast the battery went, from one day to three months.
+- **After each sleep:** a summary notification with time asleep, battery used and what woke it.
+- **Safety:** power off at 3, 5 or 10 % while asleep, instead of running down to empty.
 - **Updates:** checks GitHub for new releases.
 
 ## Notes
