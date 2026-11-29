@@ -162,8 +162,10 @@ private fun SessionDetail(s: Session) {
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             s.wakes?.let { w ->
-                Text("Woke $w×" + if (s.wakeReasons.isEmpty()) "" else ": ${s.wakeReasons.joinToString()}",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(listOfNotNull(
+                    "Woke $w×" + if (s.wakeReasons.isEmpty()) "" else ": ${s.wakeReasons.joinToString()}",
+                    s.blocked?.takeIf { it > 0 }?.let { "sleep blocked $it×" },
+                ).joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (s.actions.isNotEmpty()) Text("While asleep: ${s.actions.joinToString()}",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

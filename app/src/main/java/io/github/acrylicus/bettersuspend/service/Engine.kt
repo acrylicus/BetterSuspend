@@ -12,6 +12,7 @@ import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.SystemClock
+import io.github.acrylicus.bettersuspend.BuildConfig
 import io.github.acrylicus.bettersuspend.R
 import io.github.acrylicus.bettersuspend.data.Config
 import io.github.acrylicus.bettersuspend.data.Ledger
@@ -78,7 +79,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     private var continuing = false     // a screen-off that follows a false wake under the lid
     private var reforces = 0
     private val sessionActions = mutableListOf<String>()  // what this sleep switched off, for Stats
-    private var wakeBefore: Map<String, Int>? = null       // kernel wake-up counts at sleep start
+    private var wakeBefore: Wakeups.Snapshot? = null       // kernel wake-up counts at sleep start
     private var shuttingDown = false
     private var lastReforce = 0L
     private var afterWakeSync: Future<*>? = null
@@ -550,6 +551,9 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         val cfg = cfg()
         if (cfg.lowBatteryOff <= 0 || plugged || level > cfg.lowBatteryOff || shuttingDown || pm.isInteractive) return
         shuttingDown = true
+        if (BuildConfig.DEBUG && store.prefs.getBoolean("debug_dry_run_power_off", false)) {
+            log("(test) battery at $level% while asleep: would put things back and power off"); shuttingDown = false; return
+        }
         Log.add(store, "Battery at $level% while asleep: putting things back and powering off")
         store.prefs.edit().commit()
         putBackEverything()
@@ -565,6 +569,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             s.pctPerHour?.let { "%.2f %%/h".format(it) },
             s.deepSleepPct?.let { "CPU asleep $it%" },
             s.wakes?.let { w -> "woke ${w}×" + if (s.wakeReasons.isEmpty()) "" else ": ${s.wakeReasons.joinToString()}" },
+            s.blocked?.takeIf { it > 0 }?.let { b -> "sleep blocked ${b}×" },
         ).joinToString("  ·  ")
         val open = PendingIntent.getActivity(c, 3, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         nm.notify(SUMMARY_ID, Notification.Builder(c, SUMMARY_CHANNEL)
@@ -592,9 +597,10 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         else usedMah / (sleepCharge / 1000.0 * 100 / sleepLevel) * 100 / hours
         val wakes = Wakeups.since(wakeBefore, Wakeups.snapshot(env()))
         val session = Session(start, start + realDelta, usedMah, rate, deep, wasCharged, reforces, sessionActions.toList(),
-            wakes?.first, wakes?.second ?: emptyList())
+            wakes?.wakes, wakes?.reasons ?: emptyList(), wakes?.blocked)
         Sessions.add(store, session)
-        if (cfg().wakeSummary && hours >= 10.0 / 60) postSummary(session, sleepLevel - bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
+        val shortOk = BuildConfig.DEBUG && store.prefs.getBoolean("debug_summary_short", false)
+        if (cfg().wakeSummary && (hours >= 10.0 / 60 || shortOk)) postSummary(session, sleepLevel - bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
     }
 
     companion object {

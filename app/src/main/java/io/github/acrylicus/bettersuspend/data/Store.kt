@@ -155,13 +155,16 @@ data class Session(
     val reforces: Int = 0,
     val actions: List<String> = emptyList(),
     val wakes: Int? = null,                  // times the CPU woke while asleep
-    val wakeReasons: List<String> = emptyList(),  // the top few, "Wi-Fi 8"
+    val wakeReasons: List<String> = emptyList(),  // the top few, "lid 2"
+    val blocked: Int? = null,                // suspend attempts something blocked
+    val blockedReasons: List<String> = emptyList(),
 ) {
     val hours get() = (end - start) / 3_600_000.0
     fun json() = JSONObject().put("s", start).put("e", end).put("mah", usedMah)
         .put("r", pctPerHour ?: JSONObject.NULL).put("d", deepSleepPct ?: JSONObject.NULL)
         .put("c", charged).put("f", reforces).put("a", JSONArray(actions))
         .put("w", wakes ?: JSONObject.NULL).put("wr", JSONArray(wakeReasons))
+        .put("b", blocked ?: JSONObject.NULL).put("br", JSONArray(blockedReasons))
 
     companion object {
         fun from(o: JSONObject) = Session(
@@ -172,6 +175,8 @@ data class Session(
             o.optJSONArray("a")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
             if (o.has("w") && !o.isNull("w")) o.getInt("w") else null,
             o.optJSONArray("wr")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
+            if (o.has("b") && !o.isNull("b")) o.getInt("b") else null,
+            o.optJSONArray("br")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
         )
     }
 }

@@ -75,44 +75,57 @@ object AppCloser {
 }
 
 /**
- * How often the CPU woke while asleep, and why: Android's own counts of kernel wake-up reasons
- * (dumpsys batterystats, "All wakeup reasons"), read at sleep and wake and subtracted.
+ * How often the Thor woke while asleep, and why. The count comes from the kernel's own suspend
+ * statistics (/sys/power/suspend_stats: successful suspends, and attempts that something blocked);
+ * the reasons from the wake-up counts of the kernel wake-up sources in Android's suspend service
+ * (dumpsys suspend_control_internal). Both are read at sleep and wake and subtracted. Android's
+ * batterystats wake-up reasons are not used: on the Thor they stop updating.
  */
 object Wakeups {
-    private val LINE = Regex("""Wakeup reason (.+?): .*\((\d+) times?\)""")
+    data class Snapshot(val resumes: Int, val failed: Int, val sources: Map<String, Int>)
+    data class Result(val wakes: Int, val reasons: List<String>, val blocked: Int)
 
-    fun snapshot(env: Env): Map<String, Int>? {
-        val out = env.sh("dumpsys batterystats | grep 'Wakeup reason '")
-        if (!out.ok) return null
-        return out.text.lineSequence().mapNotNull { LINE.find(it) }
-            .associate { it.groupValues[1].trim() to it.groupValues[2].toInt() }
-    }
-
-    /** Total wake-ups and the top reasons in plain words ("Wi-Fi 8"), or null if not readable. */
-    fun since(before: Map<String, Int>?, after: Map<String, Int>?): Pair<Int, List<String>>? {
-        if (before == null || after == null) return null
-        val diff = HashMap<String, Int>()
-        for ((reason, n) in after) {
-            val d = n - (before[reason] ?: 0)
-            if (d > 0) diff.merge(friendly(reason), d, Int::plus)
+    fun snapshot(env: Env): Snapshot? {
+        val out = env.sh("cat /sys/power/suspend_stats/success /sys/power/suspend_stats/fail; dumpsys suspend_control_internal | grep '| Kernel '")
+        val lines = out.text.lines()
+        val resumes = lines.getOrNull(0)?.trim()?.toIntOrNull() ?: return null
+        val failed = lines.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
+        val sources = HashMap<String, Int>()
+        for (l in lines.drop(2)) {
+            // | NAME | PID | TYPE | STATUS | ACTIVE COUNT | TOTAL TIME | MAX TIME | EVENT COUNT | WAKEUP COUNT | ...
+            val c = l.split('|').map { it.trim() }
+            if (c.size < 10 || c[3] != "Kernel") continue
+            val n = c[9].toIntOrNull() ?: continue
+            sources.merge(c[1], n, Int::plus)  // names repeat ([timerfd]): add them up
         }
-        if (after.values.sum() < before.values.sum()) return null  // the counters were reset meanwhile
-        return diff.values.sum() to diff.entries.sortedByDescending { it.value }.take(3).map { "${it.key} ${it.value}" }
+        return Snapshot(resumes, failed, sources)
     }
 
-    /** A rough plain name for a kernel wake-up reason; the raw one when it isn't recognised. */
+    fun since(before: Snapshot?, after: Snapshot?): Result? {
+        if (before == null || after == null || after.resumes < before.resumes) return null
+        val diff = HashMap<String, Int>()
+        for ((name, n) in after.sources) {
+            val d = n - (before.sources[name] ?: 0)
+            if (d > 0) diff.merge(friendly(name), d, Int::plus)
+        }
+        val top = diff.entries.sortedByDescending { it.value }.take(3).map { "${it.key} ${it.value}" }
+        return Result(after.resumes - before.resumes, top, (after.failed - before.failed).coerceAtLeast(0))
+    }
+
+    /** A rough plain name for a kernel wake-up source; the raw one when it isn't recognised. */
     fun friendly(raw: String): String {
         val r = raw.lowercase()
         return when {
+            "timerfd" in r -> "timers"
             "rtc" in r || "alarm" in r -> "alarm"
-            "wlan" in r || "cnss" in r || "wifi" in r -> "Wi-Fi"
+            "wlan" in r || "cnss" in r || "wifi" in r || "rx_wakelock" in r || "pcie" in r -> "Wi-Fi"
+            "bluetooth" in r || r.startsWith("bt_") -> "Bluetooth"
             "pwrkey" in r || "power_key" in r -> "power button"
-            "hall" in r || "lid" in r -> "lid"
-            "usb" in r || "charger" in r || "chg" in r || "pmic" in r || "battery" in r -> "charger/battery"
-            "bt" in r.split(Regex("[^a-z]")) || "bluetooth" in r -> "Bluetooth"
-            "modem" in r || "glink" in r || "smd" in r || "mpss" in r -> "modem/radio"
-            "touch" in r || "gpio" in r || "key" in r -> "buttons"
-            else -> raw.substringAfterLast(':').trim().take(24).ifEmpty { raw.take(24) }
+            "hall" in r -> "lid"
+            "charger" in r || "battery" in r || "usb" in r || "ucsi" in r || "psy" in r -> "charger"
+            "modem" in r || "glink" in r || "qrtr" in r || "smd" in r || "mpss" in r -> "modem"
+            "gh_vcpu" in r -> "system"
+            else -> raw.removePrefix("[").removeSuffix("]").take(24)
         }
     }
 }

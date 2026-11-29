@@ -7,9 +7,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -64,7 +64,7 @@ fun AnyAppSection(model: Model) {
             "Notifications, downloads and music keep working for these.") { open = AppList.Keep }
         RowDivider()
         InfoRow("Close while asleep", count(cfg.closeApps.size), Icons.Outlined.Block,
-            "Closed when the Thor sleeps; they start again when you open them. Whatever is on screen is never closed.") { open = AppList.Close }
+            "Closed when the Thor sleeps, and started again when you open them. Your game is never closed.") { open = AppList.Close }
     }
     open?.let { list ->
         val chosen = if (list == AppList.Keep) cfg.allowApps else cfg.closeApps
@@ -87,12 +87,12 @@ private fun AppPickerDialog(
     var query by remember { mutableStateOf("") }
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(24.dp)) {
+            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight().padding(24.dp)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(title, style = MaterialTheme.typography.headlineSmall)
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
                     leadingIcon = { Icon(Icons.Outlined.Search, null) }, placeholder = { Text("Search apps") })
-                Box(Modifier.fillMaxWidth().height(380.dp)) {
+                Box(Modifier.fillMaxWidth().weight(1f)) {  // the list takes what's left, so the buttons always show
                     val list = apps
                     if (list == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
                     else LazyColumn(Modifier.fillMaxSize()) {
