@@ -12,11 +12,11 @@ Lets an AYN Thor sleep properly with the lid closed, without Android killing the
 
 ## Install
 
-1. Download **BetterSuspend-1.0.1.apk** from [Releases](https://github.com/acrylicus/BetterSuspend/releases/latest) and install it.
+1. Download **BetterSuspend-1.0.2.apk** from [Releases](https://github.com/acrylicus/BetterSuspend/releases/latest) and install it.
 2. Open it, tick **I understand…**, then pick **Use recommended settings** (or set it up yourself).
 3. Leave your game on the top screen and close the lid.
 
-No rooting needed: it uses the Thor's built-in root service (the one behind Settings > Advanced > Run script as Root). That service is blocked while **Force SELinux** is on, so if the app says it has no root access, turn Force SELinux off. [Shizuku](https://github.com/RikkaApps/Shizuku) works too (Settings > Root access in the app).
+No rooting needed: it uses the Thor's built-in root service (the one behind Settings > Advanced > Run script as Root). That service is blocked while **Force SELinux** is on, so if the app says it has no root access, turn Force SELinux off. The app's Home screen says why it can't get root. [Shizuku](https://github.com/RikkaApps/Shizuku) works too (Settings > Root access in the app).
 
 Switch it off in the app before uninstalling; that puts everything back to stock.
 
