@@ -158,13 +158,14 @@ data class Session(
     val wakeReasons: List<String> = emptyList(),  // the top few, "lid 2"
     val blocked: Int? = null,                // suspend attempts something blocked
     val blockedReasons: List<String> = emptyList(),
+    val awake: Boolean = false,              // a screen-on period, not a sleep
 ) {
     val hours get() = (end - start) / 3_600_000.0
     fun json() = JSONObject().put("s", start).put("e", end).put("mah", usedMah)
         .put("r", pctPerHour ?: JSONObject.NULL).put("d", deepSleepPct ?: JSONObject.NULL)
         .put("c", charged).put("f", reforces).put("a", JSONArray(actions))
         .put("w", wakes ?: JSONObject.NULL).put("wr", JSONArray(wakeReasons))
-        .put("b", blocked ?: JSONObject.NULL).put("br", JSONArray(blockedReasons))
+        .put("b", blocked ?: JSONObject.NULL).put("br", JSONArray(blockedReasons)).put("k", awake)
 
     companion object {
         fun from(o: JSONObject) = Session(
@@ -177,25 +178,31 @@ data class Session(
             o.optJSONArray("wr")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
             if (o.has("b") && !o.isNull("b")) o.getInt("b") else null,
             o.optJSONArray("br")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
+            o.optBoolean("k"),
         )
     }
 }
 
-object Sessions {
-    private const val KEY = "sessions_v2"
-    private const val MAX = 200
-
+/** A newest-first list of periods kept in preferences. */
+open class PeriodList(val key: String, private val max: Int) {
     fun all(s: Store): List<Session> {
-        val a = JSONArray(s.prefs.getString(KEY, "[]"))
+        val a = JSONArray(s.prefs.getString(key, "[]"))
         return List(a.length()) { Session.from(a.getJSONObject(it)) }
     }
 
     fun add(s: Store, x: Session) {
-        val list = (listOf(x) + all(s)).take(MAX)
-        s.prefs.edit().putString(KEY, JSONArray(list.map { it.json() }).toString()).apply()
+        val list = (listOf(x) + all(s)).take(max)
+        s.prefs.edit().putString(key, JSONArray(list.map { it.json() }).toString()).apply()
     }
 
-    fun clear(s: Store) = s.prefs.edit().remove(KEY).apply()
+    fun clear(s: Store) = s.prefs.edit().remove(key).apply()
+}
+
+/** Screen-on periods (playtime), for the Stats timeline. */
+object AwakeSessions : PeriodList("awake_v1", 800)
+
+object Sessions : PeriodList("sessions_v2", 600) {
+    private const val KEY = "sessions_v2"
 
     /** Sessions long enough, not charging, with a rate: what the averages are built from. */
     fun usable(list: List<Session>) = list.filter { !it.charged && it.pctPerHour != null && it.hours >= 1 }

@@ -14,6 +14,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import io.github.acrylicus.bettersuspend.BuildConfig
 import io.github.acrylicus.bettersuspend.R
+import io.github.acrylicus.bettersuspend.data.AwakeSessions
 import io.github.acrylicus.bettersuspend.data.Config
 import io.github.acrylicus.bettersuspend.data.Ledger
 import io.github.acrylicus.bettersuspend.data.Log
@@ -81,6 +82,13 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     private val sessionActions = mutableListOf<String>()  // what this sleep switched off, for Stats
     private var wakeBefore: Wakeups.Snapshot? = null       // kernel wake-up counts at sleep start
     private var shuttingDown = false
+    // the current screen-on period (playtime), recorded for the Stats timeline
+    private var awakeStart = 0L
+    private var awakeRealtime = 0L
+    private var awakeCharge = 0
+    private var awakeLevel = 0
+    private var awakePlugged = false
+    private var awakeCharged = false
     private var lastReforce = 0L
     private var afterWakeSync: Future<*>? = null
     @Volatile private var syncCancel = false
@@ -153,6 +161,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             needUnforce = true
             restoreTries = 0
             restoreAll("after a restart")
+            if (awakeStart == 0L) startAwake()
         } else if (first && !pm.isInteractive && sleepStart == 0L) {
             // Started with the screen already off (updated or restarted mid-sleep): no screen-off
             // broadcast will come, so pick the sleep up here. Re-forcing, the lid check and the
@@ -184,6 +193,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         // A sleep still in progress (sent back to sleep after a false wake under the lid) keeps its
         // start, so the night is logged as one session, and doesn't sync or reschedule again.
         continuing = sleepStart != 0L
+        if (!continuing) endAwake()
         if (!continuing) {
             sleepStart = System.currentTimeMillis()
             sleepUptime = SystemClock.uptimeMillis()
@@ -287,6 +297,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         restoreTries = 0
         restoreAll("wake")
         if (start > 0) logSession(start)
+        startAwake()
         // only after a real sleep, and once (a wake during enterSleep calls this twice)
         if (start > 0 && cfg.syncAfter && cfg.apps.isNotEmpty()) afterWakeSync = syncWorker.submit {
             runCatching { runSync("after wake", asleep = false) }.onFailure { log("Error: $it") }
@@ -339,7 +350,31 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     }
 
     // ---------------------------------------------------------------- idle / power
-    fun onPowerConnected() { if (sleepStart > 0) charged = true }
+    fun onPowerConnected() { if (sleepStart > 0) charged = true; if (awakeStart > 0) awakeCharged = true }
+
+    private fun startAwake() {
+        awakeStart = System.currentTimeMillis()
+        awakeRealtime = SystemClock.elapsedRealtime()
+        awakeCharge = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+        awakeLevel = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        awakePlugged = pluggedIn()
+        awakeCharged = false
+    }
+
+    /** Records the screen-on period that just ended: how long, and how fast it drained. */
+    private fun endAwake() {
+        if (awakeStart == 0L) return
+        val start = awakeStart
+        awakeStart = 0L
+        val ms = SystemClock.elapsedRealtime() - awakeRealtime
+        val hours = ms / 3_600_000.0
+        if (hours < 2.0 / 60) return
+        val usedMah = (awakeCharge - bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)) / 1000.0
+        val wasCharged = awakePlugged || awakeCharged || pluggedIn() || usedMah < 0
+        val rate = if (wasCharged || hours < 5.0 / 60 || awakeLevel <= 0 || awakeCharge <= 0) null
+            else usedMah / (awakeCharge / 1000.0 * 100 / awakeLevel) * 100 / hours
+        AwakeSessions.add(store, Session(start, start + ms, usedMah, rate, null, wasCharged, awake = true))
+    }
 
     private fun pluggedIn(): Boolean =
         (c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0

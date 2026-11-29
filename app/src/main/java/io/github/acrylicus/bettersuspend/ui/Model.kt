@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.acrylicus.bettersuspend.BuildConfig
+import io.github.acrylicus.bettersuspend.data.AwakeSessions
 import io.github.acrylicus.bettersuspend.data.Config
 import io.github.acrylicus.bettersuspend.data.Ledger
 import io.github.acrylicus.bettersuspend.data.Log
@@ -64,6 +65,8 @@ class Model(app: Application) : AndroidViewModel(app) {
     val status: StateFlow<Status> = _status
     private val _sessions = MutableStateFlow(Sessions.all(store))
     val sessions: StateFlow<List<Session>> = _sessions
+    private val _awake = MutableStateFlow(AwakeSessions.all(store))
+    val awake: StateFlow<List<Session>> = _awake
     private val _log = MutableStateFlow(Log.all(store))
     val log: StateFlow<List<Log.Entry>> = _log
     private val _update = MutableStateFlow<UpdateState>(UpdateState.Idle)
@@ -97,6 +100,7 @@ class Model(app: Application) : AndroidViewModel(app) {
             chargeSeparation = if (gate.backend != null) lid.chargeSeparation() else null,
         )
         _sessions.value = Sessions.all(store)
+        _awake.value = AwakeSessions.all(store)
         _log.value = Log.all(store)
     }
 
@@ -177,7 +181,7 @@ class Model(app: Application) : AndroidViewModel(app) {
 
     fun configureMyself() = store.set("setup_done", true)
 
-    fun clearSessions() { Sessions.clear(store); _sessions.value = emptyList() }
+    fun clearSessions() { Sessions.clear(store); AwakeSessions.clear(store); _sessions.value = emptyList(); _awake.value = emptyList() }
     fun clearLog() { Log.clear(store); _log.value = emptyList() }
 
     fun copyDiagnostics() = viewModelScope.launch(Dispatchers.IO) {
