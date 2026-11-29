@@ -50,7 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalLifecycleOwner  // the lifecycle-compose one finds this by reflection on Compose 1.6, which R8 strips
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
