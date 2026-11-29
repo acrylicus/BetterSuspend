@@ -131,7 +131,7 @@ private fun totals(segs: List<Seg>, awake: Boolean, what: String): String? {
 
 private fun rateText(r: Double) = if (r >= 10) "%.0f".format(r) else if (r >= 1) "%.1f".format(r) else "%.2f".format(r)
 
-/** One hue per kind, light to strong as the drain gets faster: sleeps 0.2–0.8 %/h, screen on 5–30 %/h. */
+/** One hue per kind, light to strong as the drain gets faster: sleeps 0.2–0.8 %/h, screen on 5–30 %/h; charging green. */
 private class Shades(val sleepLo: Color, val sleepHi: Color, val playLo: Color, val playHi: Color,
                      val onLo: Color, val onSleepHi: Color, val onPlayHi: Color, val charging: Color, val onCharging: Color) {
     fun of(s: Session, rate: Double? = s.pctPerHour): Pair<Color, Color> {
@@ -146,7 +146,7 @@ private class Shades(val sleepLo: Color, val sleepHi: Color, val playLo: Color, 
 private fun shades(): Shades {
     val c = MaterialTheme.colorScheme
     return Shades(c.secondaryContainer, c.secondary, c.primaryContainer, c.primary,
-        c.onSurface, c.onSecondary, c.onPrimary, c.outline.copy(alpha = 0.35f), c.onSurface)
+        c.onSurface, c.onSecondary, c.onPrimary, c.tertiary, c.onTertiary)  // charging is green
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -299,7 +299,8 @@ private fun Timeline(segs: List<Seg>, w: Window, selected: Session?, sh: Shades,
             val bh = rowH.toPx() - 2 * pad
             val (fill, ink) = sh.of(s.s)
             drawRoundRect(fill, Offset(x1, y), Size(bw, bh), r)
-            if (s.s == selected) drawRoundRect(c.tertiary, Offset(x1, y), Size(bw, bh), r, style = Stroke(2.dp.toPx()))
+            if (s.s == selected) drawRoundRect(c.onSurface, Offset(x1 - 2.dp.toPx(), y - 2.dp.toPx()), Size(bw + 4.dp.toPx(), bh + 4.dp.toPx()),
+                CornerRadius(6.dp.toPx()), style = Stroke(2.dp.toPx()))
             if (widest[s.s] === s) {
                 val used = s.s.used()
                 val text = when {
