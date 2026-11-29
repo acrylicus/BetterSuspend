@@ -12,8 +12,8 @@ android {
         minSdk = 33
         // Android 13 is what the Thor runs; targeting it keeps foreground-service rules simple.
         targetSdk = 33
-        versionCode = 5
-        versionName = "1.0.0"
+        versionCode = 6
+        versionName = "1.0.1"
     }
     // Release signing comes from the environment (BS_KEYSTORE, BS_KEYSTORE_PASSWORD, BS_KEY_ALIAS,
     // BS_KEY_PASSWORD). Without them assembleRelease builds an unsigned APK.
@@ -31,8 +31,9 @@ android {
     }
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // R8 broke the 1.0.0 UI (crash on launch): ship the code as tested, unshrunk
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
