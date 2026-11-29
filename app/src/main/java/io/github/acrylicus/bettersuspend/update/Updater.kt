@@ -27,11 +27,14 @@ object Updater {
     fun latest(): Release {
         val o = JSONObject(get(API))
         val assets = o.getJSONArray("assets")
-        val apk = (0 until assets.length()).map { assets.getJSONObject(it) }.first { it.getString("name").endsWith(".apk") }
+        val tag = o.getString("tag_name").removePrefix("v")
+        val apks = (0 until assets.length()).map { assets.getJSONObject(it) }.filter { it.getString("name").endsWith(".apk") }
+        // a release can also carry an older APK: take the one named for this release
+        val apk = apks.firstOrNull { it.getString("name").contains(tag) } ?: apks.first()
         val notes = o.optString("body")
         val sha = apk.optString("digest").removePrefix("sha256:").takeIf { it.length == 64 }
             ?: Regex("""SHA-256:\s*`?([0-9a-fA-F]{64})""").find(notes)?.groupValues?.get(1)
-        return Release(o.getString("tag_name").removePrefix("v"), notes, apk.getString("browser_download_url"), apk.getString("name"), sha)
+        return Release(tag, notes, apk.getString("browser_download_url"), apk.getString("name"), sha)
     }
 
     fun newer(r: Release) = compare(r.version, BuildConfig.VERSION_NAME) > 0

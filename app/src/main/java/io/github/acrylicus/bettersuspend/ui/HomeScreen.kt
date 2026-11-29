@@ -49,7 +49,7 @@ fun HomeScreen(model: Model, go: (Tab) -> Unit) {
         item { Hero(cfg, st, busy) { model.setEnabled(it) } }
 
         val last = sessions.firstOrNull { !it.charged && it.pctPerHour != null }
-        val avg = Sessions.averageRate(sessions.take(30))
+        val avg = Sessions.averageRate(sessions)  // same sessions as the Stats tab
         if (last != null || avg != null) item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), maxItemsInEachRow = 3) {
                 val tile = Modifier.weight(1f)

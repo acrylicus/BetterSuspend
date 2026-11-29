@@ -4,25 +4,42 @@ Lets an AYN Thor sleep properly with the lid closed, without Android killing the
 
 ![Battery used per hour while asleep with a game suspended](docs/battery.png)
 
+| | |
+|---|---|
+| ![Home](docs/screens/home.png) | ![Sleep settings](docs/screens/sleep.png) |
+| ![Lid and dock](docs/screens/lid.png) | ![Stats](docs/screens/stats.png) |
+| ![Apps paused while asleep](docs/screens/apps.png) | ![First open](docs/screens/setup.png) |
+
 ## Install
 
-1. Download the APK from [Releases](https://github.com/acrylicus/BetterSuspend/releases/latest) and install it.
-2. Open BetterSuspend, tick **I understand…**, then turn on **Enable BetterSuspend**.
+1. Download **BetterSuspend-1.0.0.apk** from [Releases](https://github.com/acrylicus/BetterSuspend/releases/latest) and install it.
+2. Open it, tick **I understand…**, then pick **Use recommended settings** (or set it up yourself).
 3. Leave your game on the top screen and close the lid.
 
-It gets root through the Thor's built-in root service (the one behind Settings > Advanced > Run script as Root), so there is nothing else to set up. [Shizuku](https://github.com/RikkaApps/Shizuku) works too: Advanced > How BetterSuspend gets root.
+No rooting needed: it uses the Thor's built-in root service (the one behind Settings > Advanced > Run script as Root). That service is blocked while **Force SELinux** is on, so if the app says it has no root access, turn Force SELinux off. [Shizuku](https://github.com/RikkaApps/Shizuku) works too (Settings > Root access in the app).
 
 Switch it off in the app before uninstalling; that puts everything back to stock.
 
+**BetterSuspend-0.3.0.apk** is the previous version: just the sleep fix, none of the extras. To go back to it from 1.0, uninstall first.
+
 ## What it does
 
-A few seconds after the screen turns off, it puts the Thor into deep Doze (AYN ships with Doze turned off), and it ends Doze when the lid opens. It also blocks the two things that kill a suspended game in deep Doze on the Thor: Qualcomm's idle-time app recompile and Doze maintenance windows. It adds itself to AYN Game Assistant's whitelist, so the assistant's app cleaning doesn't stop it.
+A few seconds after the screen turns off, it puts the Thor into deep Doze (AYN ships with Doze turned off), and ends it when the lid opens. It also blocks the two things that kill a suspended game in deep Doze on the Thor: Qualcomm's idle-time app recompile and Doze maintenance windows. It adds itself to AYN Game Assistant's whitelist, so the assistant's app cleaning doesn't stop it.
+
+On top of that, all optional:
+
+- **While asleep:** Wi-Fi and Bluetooth off, Battery Saver on. Only what it changed is put back on wake.
+- **Lid and dock:** straight back to sleep if a button wakes it under a closed lid; sleep when the monitor is unplugged with the lid closed; Power puts a docked Thor to sleep; Charging Separation off while the lid is closed.
+- **Apps:** pauses Syncthing-Fork, BasicSync, RAOfflineProxy, Tailscale, RootlessJamesDSP and Key Mapper while asleep, with optional syncs before, after or during sleep.
+- **Stats:** battery used per sleep and the standby it works out to.
+- **Updates:** checks GitHub for new releases.
 
 ## Notes
 
 - Tested on one Thor, firmware 1.0.0.377. After a firmware update it stays paused until you switch it on again.
-- Moving the Thor can wake it out of Doze; BetterSuspend puts it straight back.
+- The app pausing is new in 1.0 and less tested than the sleep fix.
 - Use at your own risk. It changes system settings with root. It can't damage the device, and switching it off undoes everything.
+- Thanks to [SleepManager](https://github.com/Baggio94/SleepManager) for the ideas behind several 1.0 features.
 
 ## Build
 
