@@ -150,8 +150,8 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
 
     private fun enableError(out: Out): String =
         if (out.text.contains("did not stick") && gate().backend?.label == "Shizuku (adb)")
-            "Shizuku through adb can't set the recompile block while Force SELinux is on, so Doze is off. " +
-                "Turn Force SELinux off in the Thor's settings, or switch off \"Block the recompile\" for light sleep only."
+            "Shizuku through adb isn't allowed to set the recompile block on this Thor (SELinux is enforcing), so deep sleep is off. " +
+                "Switch off \"Block the idle-time app recompile\" in Settings to use light sleep, which still keeps your game."
         else "Settings not applied, Doze is off: ${out.text}"
 
     // ---------------------------------------------------------------- screen off

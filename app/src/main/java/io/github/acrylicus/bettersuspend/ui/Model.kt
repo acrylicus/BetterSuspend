@@ -37,6 +37,7 @@ import java.util.Locale
 data class Status(
     val loaded: Boolean = false,
     val root: String? = null,            // backend label, null = none
+    val rootProblem: String? = null,     // why the AYN root service can't be used
     val shizukuRunning: Boolean = false,
     val gate: DozeGate.Status? = null,
     val service: Boolean = false,
@@ -87,6 +88,7 @@ class Model(app: Application) : AndroidViewModel(app) {
         _status.value = Status(
             loaded = true,
             root = gate.backend?.label,
+            rootProblem = if (gate.backend == null) PService.problem() else null,
             shizukuRunning = ShizukuBackend.running(),
             gate = st,
             service = SuspendService.running,
@@ -121,7 +123,7 @@ class Model(app: Application) : AndroidViewModel(app) {
         if (on) {
             val st = gate.status()
             if (st == null) {
-                store.lastError = NO_ROOT
+                store.lastError = PService.problem() ?: NO_ROOT
             } else {
                 // Switching on records this firmware as the one the settings were applied on.
                 store.build = st.build
@@ -191,6 +193,8 @@ class Model(app: Application) : AndroidViewModel(app) {
         val s = _status.value
         appendLine("BetterSuspend ${BuildConfig.VERSION_NAME} on ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
         appendLine("Enabled: ${config.value.enabled}; switched on with firmware: ${store.build}; service running: ${s.service}")
+        appendLine("Model: ${Build.MODEL} (${Build.DEVICE}), firmware ${Build.DISPLAY}")
+        appendLine("AYN root service: ${PService.problem() ?: "working"}; services visible to apps: ${PService.visibleServices()}")
         appendLine("Root: ${s.root ?: "none"} (AYN service: ${PService.ready()}, Shizuku running: ${s.shizukuRunning}, " +
             "Force SELinux: ${runCatching { Settings.System.getString(c.contentResolver, "enforce_switch_selinux") }.getOrNull() ?: "?"})")
         appendLine("Status: ${s.gate}")
@@ -234,7 +238,6 @@ class Model(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
-        const val NO_ROOT = "No root access. The Thor's root service is blocked while Force SELinux is on: turn that off in " +
-            "the Thor's settings (search for SELinux). Or start Shizuku and grant BetterSuspend access."
+        const val NO_ROOT = "No root access: the Thor's built-in root service didn't answer, and Shizuku isn't running or allowed."
     }
 }

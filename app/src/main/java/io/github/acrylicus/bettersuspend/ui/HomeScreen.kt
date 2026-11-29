@@ -98,8 +98,8 @@ private fun Hero(cfg: Config, st: Status, busy: Boolean, onToggle: (Boolean) -> 
     val problem = st.error.isNotEmpty() && (cfg.enabled || !noRoot)
     val (title, text) = when {
         !st.loaded -> "Checking…" to "Looking for root access."
-        noRoot && !cfg.enabled -> "Needs root access" to "No rooting needed: the Thor has a root service built in, but it's blocked " +
-            "while Force SELinux is on. Turn that off in the Thor's settings (search for SELinux), or start Shizuku (Settings › Root access)."
+        noRoot && !cfg.enabled -> "Needs root access" to ((st.rootProblem ?: "The Thor's built-in root service didn't answer.") +
+            " Or start Shizuku and allow BetterSuspend (Settings › Root access).")
         problem -> (if (cfg.enabled) "Needs attention" else "Couldn't switch on") to st.error
         !cfg.enabled -> "Off" to "The Thor sleeps the stock way: Doze stays off."
         cfg.forceDoze -> "Ready" to "Close the lid: deep sleep starts after ${grace(cfg.graceS)}, and your game stays put."

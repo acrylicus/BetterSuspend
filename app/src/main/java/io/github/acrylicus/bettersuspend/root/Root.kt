@@ -36,6 +36,32 @@ object PService : Backend {
         return works
     }
 
+    /**
+     * Why the service can't be used, in plain words, or null if it works. The service only works
+     * while SELinux is permissive: AYN gave it no SELinux rules, so with SELinux enforcing apps can
+     * neither see it nor call it, and it can't even start a shell. Apps aren't allowed to list
+     * services under enforcing either, which is how the two cases are told apart.
+     */
+    fun problem(): String? {
+        if (ready()) return null
+        val services = services()
+        return when {
+            binder() != null -> "The AYN root service is there but didn't run a test command (${run("id -u").text.take(80)})."
+            services.isNullOrEmpty() -> "SELinux is enforcing on this Thor, which blocks apps from the AYN root service. " +
+                "That's what Force SELinux does; if it's off, try switching it on and off again and restarting."
+            "PServerBinder" in services -> "The AYN root service is listed but apps can't open it (SELinux)."
+            else -> "This firmware has no AYN root service (PServerBinder). Use Shizuku instead."
+        }
+    }
+
+    private fun services(): List<String>? = try {
+        @Suppress("UNCHECKED_CAST")
+        (Class.forName("android.os.ServiceManager").getMethod("listServices").invoke(null) as? Array<String>)?.toList()
+    } catch (e: Throwable) { null }
+
+    /** For diagnostics: how many services an app may list (none under enforcing SELinux). */
+    fun visibleServices(): String = services()?.let { "${it.size}, PServerBinder ${if ("PServerBinder" in it) "listed" else "not listed"}" } ?: "none"
+
     override fun run(cmd: String): Out {
         val b = binder() ?: return Out(-1, "AYN root service not found")
         val data = Parcel.obtain()
