@@ -136,7 +136,8 @@ private class Shades(val sleepLo: Color, val sleepHi: Color, val playLo: Color, 
                      val onLo: Color, val onSleepHi: Color, val onPlayHi: Color, val charging: Color, val onCharging: Color) {
     fun of(s: Session, rate: Double? = s.pctPerHour): Pair<Color, Color> {
         if (s.charged) return charging to onCharging
-        if (rate == null) return (if (s.awake) playLo else sleepLo) to onLo  // too short to measure
+        // too short to measure reliably: the battery reading is too coarse under an hour of sleep
+        if (rate == null || (!s.awake && s.hours < 1 && s.end > 0)) return (if (s.awake) playLo else sleepLo) to onLo
         return if (s.awake) { val t = ((rate - 5) / 25).toFloat().coerceIn(0f, 1f); lerp(playLo, playHi, t) to if (t > 0.5f) onPlayHi else onLo }
         else { val t = ((rate - 0.2) / 0.6).toFloat().coerceIn(0f, 1f); lerp(sleepLo, sleepHi, t) to if (t > 0.5f) onSleepHi else onLo }
     }
