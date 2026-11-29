@@ -194,6 +194,9 @@ class Model(app: Application) : AndroidViewModel(app) {
         appendLine("BetterSuspend ${BuildConfig.VERSION_NAME} on ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
         appendLine("Enabled: ${config.value.enabled}; switched on with firmware: ${store.build}; service running: ${s.service}")
         appendLine("Model: ${Build.MODEL} (${Build.DEVICE}), firmware ${Build.DISPLAY}")
+        // SELinux on the Thor appears to follow the bootloader: permissive when unlocked
+        appendLine("Bootloader: ${prop("ro.boot.vbmeta.device_state").ifEmpty { "?" }} (verified boot ${prop("ro.boot.verifiedbootstate").ifEmpty { "?" }}, " +
+            "flash.locked ${prop("ro.boot.flash.locked").ifEmpty { "?" }}, androidboot.selinux ${prop("ro.boot.selinux").ifEmpty { "not set" }})")
         appendLine("AYN root service: ${PService.problem() ?: "working"}; services visible to apps: ${PService.visibleServices()}")
         appendLine("Root: ${s.root ?: "none"} (AYN service: ${PService.ready()}, Shizuku running: ${s.shizukuRunning}, " +
             "Force SELinux: ${runCatching { Settings.System.getString(c.contentResolver, "enforce_switch_selinux") }.getOrNull() ?: "?"})")
@@ -236,6 +239,9 @@ class Model(app: Application) : AndroidViewModel(app) {
             _update.value = UpdateState.Available(r)
         }.onFailure { _update.value = UpdateState.Failed(it.message ?: "Update failed") }
     }
+
+    private fun prop(name: String): String =
+        runCatching { ProcessBuilder("getprop", name).start().inputStream.bufferedReader().readText().trim() }.getOrDefault("")
 
     companion object {
         const val NO_ROOT = "No root access: the Thor's built-in root service didn't answer, and Shizuku isn't running or allowed."
