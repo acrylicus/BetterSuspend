@@ -4,6 +4,9 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.SystemClock
@@ -16,6 +19,7 @@ import io.github.acrylicus.bettersuspend.data.Store
 import io.github.acrylicus.bettersuspend.doze.DozeGate
 import io.github.acrylicus.bettersuspend.lid.Lid
 import io.github.acrylicus.bettersuspend.root.Out
+import io.github.acrylicus.bettersuspend.sleep.AdbWifiAction
 import io.github.acrylicus.bettersuspend.sleep.Apps
 import io.github.acrylicus.bettersuspend.sleep.BatterySaverAction
 import io.github.acrylicus.bettersuspend.sleep.BluetoothAction
@@ -23,6 +27,7 @@ import io.github.acrylicus.bettersuspend.sleep.Conditions
 import io.github.acrylicus.bettersuspend.sleep.Env
 import io.github.acrylicus.bettersuspend.sleep.SleepAction
 import io.github.acrylicus.bettersuspend.sleep.WifiAction
+import io.github.acrylicus.bettersuspend.sleep.settle
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.ScheduledFuture
@@ -35,11 +40,26 @@ import java.util.concurrent.TimeUnit
 class Engine(private val c: Context, private val report: (String) -> Unit) {
     private val store = Store.of(c)
     private val worker = Executors.newSingleThreadScheduledExecutor()
+    private val syncWorker = Executors.newSingleThreadExecutor()
     private val pm = c.getSystemService(PowerManager::class.java)
     private val bm = c.getSystemService(BatteryManager::class.java)
-    private val wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BetterSuspend:sleep")
+
+    // Separate wake locks, so one use can't release another's hold early.
+    private fun lock(tag: String) = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BetterSuspend:$tag").apply { setReferenceCounted(false) }
+    private val graceLock = lock("grace")
+    private val reforceLock = lock("reforce")
+    private val periodicLock = lock("periodic")
+    private val syncLock = lock("sync")
 
     private var pending: ScheduledFuture<*>? = null
+    private var restoreRetry: ScheduledFuture<*>? = null
+    private var restoreTries = 0
+    private var needUnforce = false
+    private var rootRetries = 0
+    private var applied = false        // settings applied at least once in this process
+    private var watcherOn = false
+    private var watcherChecked = false
+
     private var sleepStart = 0L
     private var sleepUptime = 0L
     private var sleepRealtime = 0L
@@ -48,10 +68,9 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     private var plugged = false
     private var charged = false
     private var forced = false
+    private var continuing = false     // a screen-off that follows a false wake under the lid
     private var reforces = 0
     private var lastReforce = 0L
-    private var lidClosedAtSleep = false
-    private val syncWorker = Executors.newSingleThreadExecutor()
     private var afterWakeSync: Future<*>? = null
     @Volatile private var syncCancel = false
 
@@ -62,16 +81,28 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     private fun lid() = Lid(c, ::sh)
     private fun log(text: String) = Log.add(store, text)
 
+    /**
+     * In the order they are applied at sleep; wake undoes them in reverse. Apps go first, while the
+     * network is still up, so they can stop cleanly (and RAOfflineProxy can tell whether it is still
+     * busy). Wireless debugging is noted before Wi-Fi goes off and put back after Wi-Fi is back.
+     */
     fun actions(cfg: Config): List<SleepAction> =
-        listOf(WifiAction, BluetoothAction, BatterySaverAction) + Apps.all.filter { it.id in cfg.apps }
+        Apps.all.filter { it.id in cfg.apps } + listOf(BatterySaverAction, BluetoothAction, AdbWifiAction, WifiAction)
+
+    private val everyAction: List<SleepAction> = Apps.all + listOf(BatterySaverAction, BluetoothAction, AdbWifiAction, WifiAction)
 
     fun post(block: () -> Unit) { worker.execute { runCatching(block).onFailure { log("Error: $it") } } }
 
+    private fun later(seconds: Long, block: () -> Unit): ScheduledFuture<*> =
+        worker.schedule({ runCatching(block).onFailure { log("Error: $it") } }, seconds, TimeUnit.SECONDS)
+
     fun shutdown() {
         pending?.cancel(false)
+        restoreRetry?.cancel(false)
         syncCancel = true
-        worker.shutdown()
-        syncWorker.shutdown()
+        worker.shutdownNow()
+        syncWorker.shutdownNow()
+        listOf(graceLock, reforceLock, periodicLock, syncLock).forEach { if (it.isHeld) it.release() }
     }
 
     // ---------------------------------------------------------------- start / settings
@@ -89,44 +120,71 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         return gate
     }
 
-    fun applySettings() = post {
+    fun applySettings(): Unit = post {
         if (!cfg().enabled) return@post
-        val gate = usableGate() ?: return@post
+        val gate = usableGate()
+        if (gate == null) {
+            // At boot the AYN root service (or Shizuku) can come up after us: keep trying for a while.
+            if (DozeGate(cfg()).backend == null && rootRetries++ < 20) later(30) { applySettings() }
+            return@post
+        }
+        rootRetries = 0
         val out = gate.enable()
-        report(if (out.ok) "" else "Settings not applied, Doze is off: ${out.text}")
-        // A process killed mid-sleep left things changed: put them back once awake. (If a sleep is
-        // in progress in this process, the screen-on handler does that.)
+        report(if (out.ok) "" else enableError(out))
+        val first = !applied
+        applied = true
         if (pm.isInteractive && sleepStart == 0L) {
-            gate.unforce()
+            // A process killed mid-sleep left things changed: put them back now that it's awake.
+            needUnforce = true
+            restoreTries = 0
             restoreAll("after a restart")
+        } else if (first && !pm.isInteractive && sleepStart == 0L) {
+            // Started with the screen already off (updated or restarted mid-sleep): no screen-off
+            // broadcast will come, so pick the sleep up here. Re-forcing, the lid check and the
+            // session all depend on it.
+            log("Started while asleep: picking the sleep up")
+            graceLock.acquire((cfg().graceS + 30) * 1000L)
+            screenOff()
         }
     }
 
+    private fun enableError(out: Out): String =
+        if (out.text.contains("did not stick") && gate().backend?.label == "Shizuku (adb)")
+            "Shizuku through adb can't set the recompile block while Force SELinux is on, so Doze is off. " +
+                "Turn Force SELinux off in the Thor's settings, or switch off \"Block the recompile\" for light sleep only."
+        else "Settings not applied, Doze is off: ${out.text}"
+
     // ---------------------------------------------------------------- screen off
-    fun onScreenOff() = post {
+    fun onScreenOff() {
+        // taken here, before the worker runs: the device must not suspend before we act
+        graceLock.acquire((cfg().graceS + 30) * 1000L)
+        post { screenOff() }
+    }
+
+    private fun screenOff() {
         val cfg = cfg()
-        if (!cfg.enabled) return@post
+        if (!cfg.enabled) { if (graceLock.isHeld) graceLock.release(); return }
         syncCancel = true
-        // A sleep still in progress (sent back to sleep after a false wake under the lid) keeps
-        // its start, so the night is logged as one session.
-        if (sleepStart == 0L) {
+        restoreRetry?.cancel(false)
+        // A sleep still in progress (sent back to sleep after a false wake under the lid) keeps its
+        // start, so the night is logged as one session, and doesn't sync or reschedule again.
+        continuing = sleepStart != 0L
+        if (!continuing) {
             sleepStart = System.currentTimeMillis()
             sleepUptime = SystemClock.uptimeMillis()
             sleepRealtime = SystemClock.elapsedRealtime()
             sleepCharge = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
             sleepLevel = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-            plugged = bm.isCharging
+            plugged = pluggedIn()
             charged = false
             reforces = 0
         }
         forced = false
         pending?.cancel(false)
         val lid = lid()
-        lidClosedAtSleep = lid.closed() == true
-        if (lidClosedAtSleep) onLidClosed(cfg, lid)
-        // Hold the device awake through the grace period, so it can't suspend before we act.
-        wakeLock.acquire((cfg.graceS + 30) * 1000L)
-        pending = worker.schedule({ runCatching { enterSleep() }.onFailure { log("Error: $it") } }, cfg.graceS.toLong(), TimeUnit.SECONDS)
+        if (watcherOn || cfg.lidPowerSleep) stopWatcher(lid)
+        if (lid.closed() == true) onLidClosed(cfg, lid) else putBackChargeSeparation(lid)
+        pending = later(cfg.graceS.toLong()) { enterSleep() }
     }
 
     private fun enterSleep() {
@@ -136,22 +194,23 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             val gate = usableGate() ?: return
             // an after-wake sync must put its apps back before they are paused for this sleep
             runCatching { afterWakeSync?.get(60, TimeUnit.SECONDS) }
-            if (cfg.syncBefore && cfg.apps.isNotEmpty()) runSync("before sleep", asleep = true)
+            val why = Conditions.blocked(cfg, c)
+            if (!continuing && cfg.syncBefore && cfg.apps.isNotEmpty() && why == null) runSync("before sleep", asleep = true)
             if (pm.isInteractive) return
             if (cfg.sleepActionsOn) {
-                val why = Conditions.blocked(cfg, c)
-                if (why != null) log("Sleep actions skipped: $why") else runSleepActions(cfg)
+                if (why != null) { if (!continuing) log("Sleep actions skipped: $why") } else runSleepActions(cfg)
             }
             if (cfg.forceDoze) {
                 val out = gate.force()
                 forced = out.ok
                 report(if (out.ok) "" else "Doze not forced, Doze is off: ${out.text}")
-                if (out.ok) log("Deep sleep started")
+                if (out.ok && !continuing) log("Deep sleep started")
+                if (!out.ok) log("Couldn't start deep sleep: ${out.text}")
             }
-            if (cfg.syncPeriodic && cfg.apps.isNotEmpty()) schedulePeriodic(cfg)
+            if (!continuing && cfg.syncPeriodic && cfg.apps.isNotEmpty() && why == null) schedulePeriodic(cfg)
             if (pm.isInteractive) onScreenOn()
         } finally {
-            if (wakeLock.isHeld) wakeLock.release()
+            if (graceLock.isHeld) graceLock.release()
         }
     }
 
@@ -159,11 +218,11 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         val env = env()
         val done = mutableListOf<String>()
         for (a in actions(cfg)) {
-            if (!a.wanted(cfg) && a.id !in cfg.apps) continue
+            if (!a.wanted(cfg)) continue
             if (a.id in Ledger.get(store)) continue  // still changed from an earlier sleep
             val before = runCatching { a.sleep(env) }.getOrNull() ?: continue
             Ledger.put(store, a.id, before)
-            done += a.asleep
+            if (a.asleep.isNotEmpty()) done += a.asleep
         }
         if (done.isNotEmpty()) log("Asleep: ${done.joinToString()}")
     }
@@ -182,38 +241,74 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             if (lid.closed() == true && !lid.externalDisplay()) {
                 log("Woke with the lid closed: back to sleep")
                 lid.sleepNow()
+                // make sure it took (the lid may also have opened in the meantime)
+                Thread.sleep(1_000)
+                if (pm.isInteractive && lid.closed() == true) lid.sleepNow()
                 return
             }
         }
         val start = sleepStart
         sleepStart = 0
+        continuing = false
         forced = false
         cancelPeriodic()
-        gate().unforce()
-        onLidOpened(lid)
+        needUnforce = true
+        restoreTries = 0
         restoreAll("wake")
         if (start > 0) logSession(start)
-        if (cfg.syncAfter && cfg.apps.isNotEmpty()) afterWakeSync = syncWorker.submit {
+        // only after a real sleep, and once (a wake during enterSleep calls this twice)
+        if (start > 0 && cfg.syncAfter && cfg.apps.isNotEmpty()) afterWakeSync = syncWorker.submit {
             runCatching { runSync("after wake", asleep = false) }.onFailure { log("Error: $it") }
         }
     }
 
+    /**
+     * Ends forced Doze and puts back what the sleep changed. Anything that couldn't be put back
+     * (no root for a moment, Wi-Fi not reconnected yet) stays in the Ledger and is tried again
+     * every 10 s for a minute, then on the next wake or the next time the app starts.
+     */
     private fun restoreAll(why: String) {
+        restoreRetry?.cancel(false)
+        if (needUnforce) {
+            val out = gate().unforce()
+            if (out.ok) needUnforce = false
+        }
         val env = env()
-        val pending = Ledger.get(store)
-        if (pending.isEmpty()) return
-        val all = actions(cfg()) + Apps.all  // also apps switched off in settings since
+        val lid = lid()
         val back = mutableListOf<String>()
-        for ((id, before) in pending.entries.reversed()) {
-            val a = all.firstOrNull { it.id == id }
-            if (a != null) runCatching { a.wake(env, before) }.onSuccess { back += a.label }
-            Ledger.remove(store, id)
+        val failed = mutableListOf<String>()
+        for ((id, before) in Ledger.get(store).entries.reversed()) {
+            if (id == CHARGE_SEP) {
+                when (putBackChargeSeparation(lid, quiet = true)) {
+                    true -> back += "Charging Separation"
+                    false -> failed += "Charging Separation"
+                    null -> {}  // the lid is still closed (docked): it stays off until the lid opens
+                }
+                continue
+            }
+            val a = everyAction.firstOrNull { it.id == id }
+            if (a == null) { Ledger.remove(store, id); continue }
+            if (runCatching { a.wake(env, before) }.getOrDefault(false)) {
+                Ledger.remove(store, id)
+                back += a.label
+            } else failed += a.label
         }
         if (back.isNotEmpty()) log("Awake: put back ${back.joinToString()}" + if (why == "wake") "" else " ($why)")
+        if (failed.isEmpty() && !needUnforce) { report(""); return }
+        if (restoreTries++ < 6) {
+            restoreRetry = later(10) { if (pm.isInteractive && sleepStart == 0L) restoreAll(why) }
+        } else {
+            val what = (failed + if (needUnforce) listOf("forced Doze") else emptyList()).joinToString()
+            log("Couldn't put back $what. Trying again on the next wake.")
+            report("Couldn't put back $what")
+        }
     }
 
     // ---------------------------------------------------------------- idle / power
     fun onPowerConnected() { if (sleepStart > 0) charged = true }
+
+    private fun pluggedIn(): Boolean =
+        (c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
 
     /**
      * Movement takes Android out of forced deep Doze and it then releases all deferred work.
@@ -228,76 +323,105 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         if (reforces >= MAX_REFORCES || now - lastReforce < MIN_REFORCE_GAP_MS) return
         reforces++
         lastReforce = now
-        wakeLock.acquire(20_000L)
+        reforceLock.acquire(20_000L)
         post {
             try {
                 if (!pm.isInteractive) usableGate()?.force()
             } finally {
-                if (wakeLock.isHeld) wakeLock.release()
+                if (reforceLock.isHeld) reforceLock.release()
             }
         }
     }
 
     // ---------------------------------------------------------------- lid & dock
+    /** Charging Separation off while the lid is closed, so a docked or plugged-in Thor charges. */
     private fun onLidClosed(cfg: Config, lid: Lid) {
-        if (cfg.lidChargeSeparation && "chargesep" !in Ledger.get(store) && lid.chargeSeparation() == true) {
+        if (cfg.lidChargeSeparation && CHARGE_SEP !in Ledger.get(store) && lid.chargeSeparation() == true) {
             if (lid.setChargeSeparation(false).ok) {
-                Ledger.put(store, "chargesep", "on")
+                Ledger.put(store, CHARGE_SEP, "on")
                 log("Lid closed: Charging Separation off so the battery charges")
             }
         }
     }
 
-    private fun onLidOpened(lid: Lid) {
-        if (Ledger.get(store)["chargesep"] == "on") {
-            lid.setChargeSeparation(true)
-            Ledger.remove(store, "chargesep")
-            log("Lid opened: Charging Separation back on")
-        }
+    /** Back on once the lid is open. Null: nothing to do now (not changed, or the lid still closed). */
+    private fun putBackChargeSeparation(lid: Lid, quiet: Boolean = false): Boolean? {
+        if (CHARGE_SEP !in Ledger.get(store)) return null
+        if (lid.closed() == true) return null
+        lid.setChargeSeparation(true)
+        if (lid.chargeSeparation() != true) return false
+        Ledger.remove(store, CHARGE_SEP)
+        if (!quiet) log("Lid opened: Charging Separation back on")
+        return true
     }
 
-    /** Displays or the lid changed while awake: keep the docked power-button watcher in step. */
+    /** Displays or the screen changed while awake: keep the docked power-button watcher in step. */
     fun onDockChanged() = post {
         val cfg = cfg()
         val lid = lid()
-        val docked = cfg.enabled && cfg.lidPowerSleep && pm.isInteractive && lid.closed() == true && lid.externalDisplay()
-        if (docked) lid.startPowerWatcher() else lid.stopPowerWatcher()
+        val docked = cfg.enabled && cfg.lidPowerSleep && pm.isInteractive && lid.externalDisplay()
+        if (docked && !watcherOn) {
+            val out = lid.startPowerWatcher()
+            watcherOn = out.ok
+            if (!out.ok) log("Power button watcher didn't start: ${out.text}")
+        } else if (!docked && (watcherOn || !watcherChecked)) stopWatcher(lid)
+        watcherChecked = true
     }
+
+    private fun stopWatcher(lid: Lid) { lid.stopPowerWatcher(); watcherOn = false }
 
     fun onExternalDisplayRemoved() = post {
         val cfg = cfg()
-        if (cfg.enabled && cfg.lidDisplaySleep && pm.isInteractive && lid().closed() == true) {
+        if (!cfg.enabled || !cfg.lidDisplaySleep || !pm.isInteractive) return@post
+        Thread.sleep(500)  // a cable wobble drops and re-adds the display
+        val lid = lid()
+        if (!lid.externalDisplay() && lid.closed() == true) {
             log("Monitor disconnected with the lid closed: sleeping")
-            lid().sleepNow()
+            lid.sleepNow()
         }
     }
 
     // ---------------------------------------------------------------- sync
     /**
      * Lets the sync apps run for a few minutes: puts Wi-Fi back if we turned it off, starts the
-     * apps, waits, then puts everything back as it was.
+     * apps, waits, then puts everything back as it was. While asleep the apps are also let through
+     * Doze for the window (a temporary allowlist), and a wake lock keeps the CPU up throughout.
      */
     private fun runSync(why: String, asleep: Boolean) {
         val cfg = cfg()
         val env = env()
         val apps = Apps.all.filter { it.id in cfg.apps && it.syncs && it.installed(c) != null }
         if (apps.isEmpty()) return
-        val wifiOff = asleep && Ledger.get(store)["wifi"] == "on"
-        if (wifiOff) env.sh("svc wifi enable")
-        val running = apps.mapNotNull { a -> runCatching { a.syncBegin(env) }.getOrNull()?.let { a to it } }
-        log("Sync ($why): ${running.joinToString { it.first.label }.ifEmpty { "nothing answered" }}")
-        val start = SystemClock.elapsedRealtime()
-        val until = start + cfg.syncMinutes * 60_000L
-        syncCancel = false
-        while (running.isNotEmpty() && SystemClock.elapsedRealtime() < until && !syncCancel && pm.isInteractive != asleep) {
-            Thread.sleep(5_000)
-            // a sync app that reports it has nothing left to do ends the window early
-            if (SystemClock.elapsedRealtime() - start > 60_000 && running.all { it.first.idle(env) }) {
-                log("Sync ($why) finished early"); break
+        val windowMs = cfg.syncMinutes * 60_000L
+        if (asleep) syncLock.acquire(windowMs + 3 * 60_000L)
+        try {
+            val wifiOff = asleep && Ledger.get(store)["wifi"] == "on"
+            if (wifiOff) {
+                env.sh("svc wifi enable")
+                if (!settle(60_000) { onWifi() }) log("Sync ($why): Wi-Fi didn't connect")
             }
+            if (asleep) apps.forEach { env.sh("dumpsys deviceidle tempwhitelist -d ${windowMs + 60_000L} ${it.pkg(env)} >/dev/null") }
+            val running = apps.mapNotNull { a -> runCatching { a.syncBegin(env) }.getOrNull()?.let { a to it } }
+            log("Sync ($why): ${running.joinToString { it.first.label }.ifEmpty { "nothing answered" }}")
+            val start = SystemClock.elapsedRealtime()
+            syncCancel = false
+            while (running.isNotEmpty() && SystemClock.elapsedRealtime() < start + windowMs && !syncCancel && pm.isInteractive != asleep) {
+                Thread.sleep(5_000)
+                // a sync app that reports it has nothing left to do ends the window early
+                if (SystemClock.elapsedRealtime() - start > 60_000 && running.all { it.first.idle(env) }) {
+                    log("Sync ($why) finished early"); break
+                }
+            }
+            running.forEach { (a, token) -> runCatching { a.syncEnd(env, token) } }
+            if (wifiOff && !pm.isInteractive) env.sh("svc wifi disable")
+        } finally {
+            if (syncLock.isHeld) syncLock.release()
         }
-        running.forEach { (a, token) -> runCatching { a.syncEnd(env, token) } }
-        if (wifiOff) env.sh("svc wifi disable")
+    }
+
+    private fun onWifi(): Boolean {
+        val cm = c.getSystemService(ConnectivityManager::class.java)
+        return cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     }
 
     private fun alarmIntent() = PendingIntent.getBroadcast(
@@ -312,12 +436,15 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
 
     private fun cancelPeriodic() = c.getSystemService(AlarmManager::class.java).cancel(alarmIntent())
 
-    /** The periodic alarm while asleep: leave Doze briefly, sync, go back. */
+    /** The periodic alarm while asleep: leave forced Doze briefly, sync, go back. */
     fun onPeriodicSync() {
-        wakeLock.acquire(cfg().syncMinutes * 60_000L + 60_000L)
+        periodicLock.acquire(2 * 60_000L)  // until runSync takes its own
         post {
             try {
                 if (pm.isInteractive || sleepStart == 0L) return@post
+                val cfg = cfg()
+                val why = Conditions.blocked(cfg, c)
+                if (why != null) { log("Sync (while asleep) skipped: $why"); schedulePeriodic(cfg); return@post }
                 gate().unforce()
                 runSync("while asleep", asleep = true)
                 if (!pm.isInteractive) {
@@ -325,28 +452,46 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
                     schedulePeriodic(cfg())
                 }
             } finally {
-                if (wakeLock.isHeld) wakeLock.release()
+                if (periodicLock.isHeld) periodicLock.release()
             }
+        }
+    }
+
+    // ---------------------------------------------------------------- switching off
+    /** Switched off in the app: end forced Doze and put back everything a sleep changed. */
+    fun putBackEverything() {
+        cancelPeriodic()
+        val lid = lid()
+        stopWatcher(lid)
+        gate().unforce()
+        val env = env()
+        for ((id, before) in Ledger.get(store).entries.reversed()) {
+            if (id == CHARGE_SEP) { if (before == "on") lid.setChargeSeparation(true) }
+            else everyAction.firstOrNull { it.id == id }?.let { a ->
+                if (runCatching { a.wake(env, before) }.getOrDefault(false) != true) log("Couldn't put back ${a.label}")
+            }
+            Ledger.remove(store, id)
         }
     }
 
     // ---------------------------------------------------------------- stats
     private fun logSession(start: Long) {
-        val end = System.currentTimeMillis()
-        val hours = (end - start) / 3_600_000.0
+        val realDelta = SystemClock.elapsedRealtime() - sleepRealtime
+        val hours = realDelta / 3_600_000.0  // elapsed time, so a clock change can't skew the rate
         if (hours < 1.0 / 60) return
         val usedMah = (sleepCharge - bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)) / 1000.0
-        val realDelta = SystemClock.elapsedRealtime() - sleepRealtime
         val upDelta = SystemClock.uptimeMillis() - sleepUptime
         val deep = if (realDelta > 0) ((realDelta - upDelta) * 100 / realDelta).toInt().coerceIn(0, 100) else null
-        val wasCharged = plugged || charged || bm.isCharging || usedMah < 0
+        // plugged in at all counts, even when not charging (full, or Charging Separation's bypass)
+        val wasCharged = plugged || charged || pluggedIn() || usedMah < 0
         val rate = if (wasCharged || hours < 10.0 / 60 || sleepLevel <= 0 || sleepCharge <= 0) null
         else usedMah / (sleepCharge / 1000.0 * 100 / sleepLevel) * 100 / hours
-        Sessions.add(store, Session(start, end, usedMah, rate, deep, wasCharged, reforces))
+        Sessions.add(store, Session(start, start + realDelta, usedMah, rate, deep, wasCharged, reforces))
     }
 
     companion object {
         private const val MAX_REFORCES = 5
         private const val MIN_REFORCE_GAP_MS = 10_000L
+        private const val CHARGE_SEP = "chargesep"
     }
 }

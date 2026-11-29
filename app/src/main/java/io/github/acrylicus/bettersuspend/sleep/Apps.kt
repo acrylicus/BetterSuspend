@@ -8,6 +8,8 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings
 import io.github.acrylicus.bettersuspend.data.Config
 import io.github.acrylicus.bettersuspend.data.Store
 import org.json.JSONObject
@@ -74,12 +76,18 @@ object SyncthingFork : AppIntegration(
     private const val RECEIVER = "com.nutomic.syncthingandroid.receiver.AppConfigReceiver"
     private fun legacy(pkg: String) = pkg == "com.nutomic.syncthingandroid"
 
+    // Syncthing writes its state a moment after a command (later still if it has to start first), so
+    // for a minute after one the state is what was last sent, not what the file says.
+    @Volatile private var lastSent: Pair<String, Long>? = null
+
     private fun state(env: Env, pkg: String): String {
+        lastSent?.let { (st, at) -> if (SystemClock.elapsedRealtime() - at < 60_000) return st }
         val t = env.sh("grep -o 'btnStateForceStartStop\" value=\"[0-9]' /data/data/$pkg/shared_prefs/${pkg}_preferences.xml").text
         return t.lastOrNull()?.takeIf { it in "012" }?.toString() ?: "0"
     }
 
     private fun command(env: Env, pkg: String, state: String) {
+        lastSent = (if (state in "12") state else "0") to SystemClock.elapsedRealtime()
         val action = when (state) {
             "1" -> "START"
             "2" -> "STOP"
@@ -96,7 +104,7 @@ object SyncthingFork : AppIntegration(
         return before
     }
 
-    override fun wake(env: Env, before: String) = command(env, pkg(env), before)
+    override fun wake(env: Env, before: String): Boolean { command(env, pkg(env), before); return true }
 
     override fun syncBegin(env: Env): String {
         val pkg = pkg(env)
@@ -118,7 +126,10 @@ object BasicSync : AppIntegration(
     private const val RECEIVER = "com.chiller3.basicsync.syncthing.RemoteControlReceiver"
     private const val P = "com.chiller3.basicsync"
 
-    data class State(val mode: String, val busy: Int)
+    data class State(val mode: String, val running: Boolean, val blocked: Boolean, val busy: Int, val errored: Int, val idle: Int, val connected: Int) {
+        /** Done syncing: running, nothing in progress or failing, and actually connected to a device. */
+        val done get() = running && !blocked && busy == 0 && errored == 0 && idle > 0 && connected > 0
+    }
 
     /** Asks BasicSync for its state; null if it didn't answer (remote control off, or too old). */
     fun state(c: Context): State? {
@@ -126,9 +137,14 @@ object BasicSync : AppIntegration(
         var got: State? = null
         val r = object : BroadcastReceiver() {
             override fun onReceive(context: Context, i: Intent) {
-                val busy = listOf("folders_scanning_count", "folders_syncing_count", "devices_syncing_count", "devices_pending_count")
-                    .sumOf { i.getIntExtra(it, 0) }
-                got = State(i.getStringExtra("mode") ?: return, busy)
+                val busy = listOf("folders_scanning_count", "folders_syncing_count", "folders_cleaning_count",
+                    "folders_starting_count", "devices_syncing_count", "devices_pending_count").sumOf { i.getIntExtra(it, 0) }
+                got = State(
+                    i.getStringExtra("mode") ?: return, i.getStringExtra("run_state") == "RUNNING",
+                    !i.getStringArrayExtra("blocked_reasons").isNullOrEmpty(), busy,
+                    i.getIntExtra("folders_errored_count", 0), i.getIntExtra("folders_idle_count", 0),
+                    i.getIntExtra("devices_connected_count", 0)
+                )
                 latch.countDown()
             }
         }
@@ -155,7 +171,7 @@ object BasicSync : AppIntegration(
         return st.mode
     }
 
-    override fun wake(env: Env, before: String) = put(env.context, before)
+    override fun wake(env: Env, before: String): Boolean { put(env.context, before); return true }
 
     override fun syncBegin(env: Env): String? {
         val st = state(env.context) ?: return null
@@ -165,7 +181,7 @@ object BasicSync : AppIntegration(
 
     override fun syncEnd(env: Env, token: String) = put(env.context, token)
 
-    override fun idle(env: Env) = state(env.context)?.let { it.busy == 0 } ?: false
+    override fun idle(env: Env) = state(env.context)?.done ?: false
 }
 
 /**
@@ -203,9 +219,8 @@ object RaOfflineProxy : AppIntegration(
         return if (call(env, "stop")?.getString("result") == "ok") "running" else null
     }
 
-    override fun wake(env: Env, before: String) {
-        if (before == "running") call(env, "start")
-    }
+    override fun wake(env: Env, before: String): Boolean =
+        before != "running" || call(env, "start")?.getString("result") == "ok"
 }
 
 /** Tailscale: CONNECT_VPN / DISCONNECT_VPN to its IPNReceiver; "connected" is its VPN service running. */
@@ -223,8 +238,9 @@ object Tailscale : AppIntegration(
         return "on"
     }
 
-    override fun wake(env: Env, before: String) {
+    override fun wake(env: Env, before: String): Boolean {
         if (before == "on" && !connected(env)) send(env.context, P, RECEIVER, "$P.CONNECT_VPN")
+        return true
     }
 }
 
@@ -250,13 +266,15 @@ object JamesDsp : AppIntegration(
     fun prepare(env: Env) { env.sh("appops set ${pkg(env)} PROJECT_MEDIA allow") }
 
     override fun sleep(env: Env): String? {
-        if (!serviceRunning(env, pkg(env))) return null
+        // only its audio processing service counts: it also has a tile and a notification listener
+        if (!env.sh("dumpsys activity services ${pkg(env)}").text.contains("AudioProcessorService")) return null
         power(env, false)
         return "on"
     }
 
-    override fun wake(env: Env, before: String) {
+    override fun wake(env: Env, before: String): Boolean {
         if (before == "on") power(env, true)
+        return true
     }
 }
 
@@ -272,23 +290,43 @@ object KeyMapper : AppIntegration(
     private const val RECEIVER = "io.github.sds100.keymapper.api.PauseMappingsBroadcastReceiver"
 
     override fun sleep(env: Env): String? {
-        if (Store.of(env.context).prefs.getBoolean("keymapper_paused", false)) return null
+        // Pause only when Key Mapper has said, since this boot, that its mappings are running.
+        // Unknown means leave it alone, or a pause the user made would be undone on wake.
+        if (KeyMapperStateReceiver.paused(env.context) != false) return null
         send(env.context, P, RECEIVER, "$P.ACTION_PAUSE_MAPPINGS")
         return "running"
     }
 
-    override fun wake(env: Env, before: String) {
+    override fun wake(env: Env, before: String): Boolean {
         if (before == "running") send(env.context, P, RECEIVER, "$P.ACTION_RESUME_MAPPINGS")
+        return true
     }
 }
 
-/** Remembers Key Mapper's last announced state (it has no "request state" action). */
+/**
+ * Remembers Key Mapper's last announced state (it has no "request state" action), with the boot it
+ * came from. Registered in the manifest and again by the service, in case Key Mapper's broadcast
+ * isn't addressed to this app.
+ */
 class KeyMapperStateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == "io.github.sds100.keymapper.ACTION_MAPPINGS_STATE_CHANGED") {
-            Store.of(context).prefs.edit()
-                .putBoolean("keymapper_paused", intent.getBooleanExtra("io.github.sds100.keymapper.EXTRA_MAPPINGS_PAUSED", false))
-                .apply()
+        if (intent.action != ACTION || !intent.hasExtra(EXTRA)) return
+        Store.of(context).prefs.edit()
+            .putString("keymapper_state", if (intent.getBooleanExtra(EXTRA, false)) "paused" else "running")
+            .putInt("keymapper_boot", boot(context))
+            .apply()
+    }
+
+    companion object {
+        const val ACTION = "io.github.sds100.keymapper.ACTION_MAPPINGS_STATE_CHANGED"
+        private const val EXTRA = "io.github.sds100.keymapper.EXTRA_MAPPINGS_PAUSED"
+        private fun boot(c: Context) = Settings.Global.getInt(c.contentResolver, Settings.Global.BOOT_COUNT, -1)
+
+        /** true paused, false running, null not known for this boot. */
+        fun paused(c: Context): Boolean? {
+            val p = Store.of(c).prefs
+            if (p.getInt("keymapper_boot", -2) != boot(c)) return null
+            return when (p.getString("keymapper_state", null)) { "paused" -> true; "running" -> false; else -> null }
         }
     }
 }

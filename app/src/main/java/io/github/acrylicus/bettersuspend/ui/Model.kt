@@ -1,9 +1,11 @@
 package io.github.acrylicus.bettersuspend.ui
 
+import android.app.ActivityManager
 import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
+import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.acrylicus.bettersuspend.BuildConfig
@@ -17,7 +19,9 @@ import io.github.acrylicus.bettersuspend.doze.DozeGate
 import io.github.acrylicus.bettersuspend.lid.Lid
 import io.github.acrylicus.bettersuspend.root.PService
 import io.github.acrylicus.bettersuspend.root.ShizukuBackend
+import io.github.acrylicus.bettersuspend.service.Engine
 import io.github.acrylicus.bettersuspend.service.SuspendService
+import io.github.acrylicus.bettersuspend.sleep.Apps
 import io.github.acrylicus.bettersuspend.sleep.Env
 import io.github.acrylicus.bettersuspend.sleep.JamesDsp
 import io.github.acrylicus.bettersuspend.update.Updater
@@ -108,13 +112,16 @@ class Model(app: Application) : AndroidViewModel(app) {
         if (config.value.enabled) SuspendService.start(c)
     }
 
-    fun setEnabled(on: Boolean) = viewModelScope.launch(Dispatchers.IO) {
+    fun setEnabled(on: Boolean) = viewModelScope.launch(Dispatchers.IO) { switch(on) }
+
+    /** Switches on or off; returns whether it is now on. */
+    private suspend fun switch(on: Boolean): Boolean {
         _busy.value = true
         val gate = DozeGate(config.value)
         if (on) {
             val st = gate.status()
             if (st == null) {
-                store.lastError = "No root access. Allow the AYN root service, or start Shizuku and grant access."
+                store.lastError = NO_ROOT
             } else {
                 // Switching on records this firmware as the one the settings were applied on.
                 store.build = st.build
@@ -129,16 +136,44 @@ class Model(app: Application) : AndroidViewModel(app) {
         } else {
             store.set("enabled", false)
             SuspendService.stop(c)
-            Lid(c) { gate.sh(it) }.stopPowerWatcher()
+            // put back whatever a sleep changed, then the system settings
+            Engine(c) {}.run { try { putBackEverything() } finally { shutdown() } }
             val out = gate.revert()
             store.lastError = if (out.ok) "" else "Revert incomplete: ${out.text}"
             Log.add(store, "Switched off: back to stock")
         }
         refresh()
         _busy.value = false
+        return config.value.enabled
     }
 
     fun revertToStock() = setEnabled(false)
+
+    /**
+     * "Best possible battery while asleep": deep sleep with the game-safe protections, Wi-Fi and
+     * Bluetooth off, Battery Saver on, back to sleep under a closed lid, and every integrated app
+     * that is installed paused. Then BetterSuspend is switched on.
+     */
+    fun useRecommended() = viewModelScope.launch(Dispatchers.IO) {
+        val installed = Apps.all.filter { it.installed(c) != null }.map { it.id }.toSet()
+        store.prefs.edit()
+            .putBoolean("force_doze", true).putInt("grace_s", 10).putString("depth", "deep").putBoolean("reforce", true)
+            .putBoolean("block_recompile", true).putString("idle_hours", "24").putBoolean("fw_guard", true)
+            .putBoolean("start_at_boot", true)
+            .putBoolean("sleep_wifi", true).putBoolean("sleep_bt", true).putBoolean("sleep_saver", true)
+            .putBoolean("cond_skip_charging", false).putInt("cond_battery_below", 0)
+            .putBoolean("cond_saver_only", false).putBoolean("cond_schedule", false)
+            .putBoolean("lid_false_wake", true)
+            .putStringSet("apps", installed)
+            .putBoolean("setup_done", true)
+            .apply()
+        Log.add(store, "Recommended settings applied")
+        if (JamesDsp.id in installed) JamesDsp.prepare(Env(c) { DozeGate(config.value).sh(it) })
+        val on = if (config.value.enabled) { SuspendService.start(c); true } else switch(true)
+        _message.value = if (on) "Recommended settings on" else "Settings saved, but BetterSuspend couldn't switch on. See Home."
+    }
+
+    fun configureMyself() = store.set("setup_done", true)
 
     fun clearSessions() { Sessions.clear(store); _sessions.value = emptyList() }
     fun clearLog() { Log.clear(store); _log.value = emptyList() }
@@ -156,7 +191,8 @@ class Model(app: Application) : AndroidViewModel(app) {
         val s = _status.value
         appendLine("BetterSuspend ${BuildConfig.VERSION_NAME} on ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
         appendLine("Enabled: ${config.value.enabled}; switched on with firmware: ${store.build}; service running: ${s.service}")
-        appendLine("Root: ${s.root ?: "none"} (AYN service: ${PService.ready()}, Shizuku running: ${s.shizukuRunning})")
+        appendLine("Root: ${s.root ?: "none"} (AYN service: ${PService.ready()}, Shizuku running: ${s.shizukuRunning}, " +
+            "Force SELinux: ${runCatching { Settings.System.getString(c.contentResolver, "enforce_switch_selinux") }.getOrNull() ?: "?"})")
         appendLine("Status: ${s.gate}")
         appendLine("Settings: ${config.value}")
         appendLine("Pending restores: ${Ledger.get(store)}")
@@ -171,6 +207,13 @@ class Model(app: Application) : AndroidViewModel(app) {
         appendLine()
         appendLine("Activity:")
         Log.all(store).take(60).forEach { appendLine("  ${fmt.format(Date(it.time))}  ${it.text}") }
+        appendLine()
+        appendLine("Why the app last stopped:")
+        runCatching {
+            c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(c.packageName, 0, 5).forEach {
+                appendLine("  ${fmt.format(Date(it.timestamp))}  reason ${it.reason}: ${it.description ?: ""}")
+            }
+        }
     }
 
     // ---- updates
@@ -188,5 +231,10 @@ class Model(app: Application) : AndroidViewModel(app) {
             Updater.install(c, apk)
             _update.value = UpdateState.Available(r)
         }.onFailure { _update.value = UpdateState.Failed(it.message ?: "Update failed") }
+    }
+
+    companion object {
+        const val NO_ROOT = "No root access. The Thor's root service is blocked while Force SELinux is on: turn that off in " +
+            "the Thor's settings (search for SELinux). Or start Shizuku and grant BetterSuspend access."
     }
 }

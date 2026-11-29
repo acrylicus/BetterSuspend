@@ -46,7 +46,8 @@ import kotlin.math.roundToInt
 fun AppsScreen(model: Model) {
     val cfg by model.config.collectAsState()
     val c = LocalContext.current
-    val list = remember { Apps.all.map { it to it.installed(c) } }
+    val status by model.status.collectAsState()  // refreshed every few seconds: picks up newly installed apps
+    val list = remember(status) { Apps.all.map { it to it.installed(c) } }
     val syncers = list.filter { (a, pkg) -> a.syncs && a.id in cfg.apps && pkg != null }
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     Page("Apps", "Pause background apps while the Thor sleeps") {

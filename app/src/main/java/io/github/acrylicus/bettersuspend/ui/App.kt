@@ -81,6 +81,10 @@ fun App(model: Model, requestShizuku: () -> Unit) {
         return
     }
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    if (!cfg.setupDone) SetupChoice(
+        onRecommended = { model.useRecommended(); tab = Tab.Home },
+        onConfigure = { model.configureMyself(); tab = Tab.Sleep },
+    )
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val rail = maxWidth > maxHeight || maxWidth >= 600.dp
         Scaffold(
@@ -192,6 +196,52 @@ fun MoonBadge(size: Int = 48, active: Boolean = true) {
                 Icons.Outlined.Bedtime, null, Modifier.size((size * 0.55f).dp),
                 tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+/** First open: the best-battery preset, or set it up yourself. */
+@Composable
+private fun SetupChoice(onRecommended: () -> Unit, onConfigure: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = {}, properties = androidx.compose.ui.window.DialogProperties(
+        dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false)) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.widthIn(max = 640.dp).padding(24.dp)) {
+            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("How do you want to set it up?", style = MaterialTheme.typography.headlineSmall)
+                Choice(
+                    "Use recommended settings",
+                    "I don't care, I just want the best possible battery while asleep.",
+                    primary = true, onClick = onRecommended
+                )
+                Choice(
+                    "Configure BetterSuspend",
+                    "I want to set this up in a certain way.",
+                    primary = false, onClick = onConfigure
+                )
+                Text(
+                    "Recommended turns on deep sleep (your game stays open), turns Wi-Fi and Bluetooth off and Battery Saver on " +
+                        "while it sleeps, sends it back to sleep if it wakes under a closed lid, and pauses supported apps. " +
+                        "Everything is put back when it wakes. You can change any of it later.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Choice(title: String, text: String, primary: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick, shape = MaterialTheme.shapes.large,
+        color = if (primary) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(20.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium,
+                color = if (primary) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+            Text(text, style = MaterialTheme.typography.bodyMedium,
+                color = (if (primary) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.85f))
         }
     }
 }

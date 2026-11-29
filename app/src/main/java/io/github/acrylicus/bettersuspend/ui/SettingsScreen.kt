@@ -78,7 +78,8 @@ fun SettingsScreen(model: Model, requestShizuku: () -> Unit) {
                     when {
                         st.root != null -> null
                         st.shizukuRunning -> "Shizuku is running but hasn't been granted to BetterSuspend."
-                        else -> "The AYN root service didn't answer and Shizuku isn't running."
+                        else -> "The AYN root service didn't answer and Shizuku isn't running. The root service is blocked while " +
+                            "Force SELinux is on: turn that off in the Thor's settings, or start Shizuku."
                     })
                 if (st.root == null && st.shizukuRunning) Row(Modifier.padding(start = 72.dp, bottom = 12.dp)) {
                     Button(onClick = requestShizuku) { Text("Grant Shizuku access") }

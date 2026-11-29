@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.widget.Toast
 import io.github.acrylicus.bettersuspend.BuildConfig
 import org.json.JSONObject
 import java.io.File
@@ -49,7 +50,9 @@ object Updater {
     fun download(c: Context, r: Release, progress: (Float) -> Unit): File {
         val sha = r.sha256 ?: error("The release has no checksum, so it can't be verified.")
         val f = File(c.cacheDir, "update.apk")
-        val conn = (URL(r.apkUrl).openConnection() as HttpURLConnection).apply { instanceFollowRedirects = true }
+        val conn = (URL(r.apkUrl).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true; connectTimeout = 15_000; readTimeout = 30_000
+        }
         val total = conn.contentLengthLong
         val md = MessageDigest.getInstance("SHA-256")
         conn.inputStream.use { input ->
@@ -68,6 +71,9 @@ object Updater {
         }
         val got = md.digest().joinToString("") { "%02x".format(it) }
         if (!got.equals(sha, ignoreCase = true)) { f.delete(); error("The download doesn't match its checksum.") }
+        val info = c.packageManager.getPackageArchiveInfo(f.path, 0)
+        if (info == null || info.packageName != c.packageName) { f.delete(); error("The download isn't BetterSuspend.") }
+        if (info.longVersionCode <= BuildConfig.VERSION_CODE) { f.delete(); error("The download isn't newer than this version.") }
         if (!sameSigner(c, f)) { f.delete(); error("The download isn't signed with the same key as this app.") }
         return f
     }
@@ -103,13 +109,20 @@ object Updater {
     }
 }
 
-/** Android asks the user to confirm the install; this opens that dialog. */
+/** Android asks the user to confirm the install; this opens that dialog, or says why it failed. */
 class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1) == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            @Suppress("DEPRECATION")
-            (intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))?.let {
-                context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                (intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))?.let {
+                    context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> {}  // done, or cancelled by the user
+            else -> {
+                val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
+                Toast.makeText(context, "Update not installed: $why", Toast.LENGTH_LONG).show()
             }
         }
     }

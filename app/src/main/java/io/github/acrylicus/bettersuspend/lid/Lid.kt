@@ -27,7 +27,8 @@ class Lid(private val c: Context, private val sh: (String) -> Out) {
         // Display.getType() is hidden; TYPE_EXTERNAL = 2
         (Display::class.java.getMethod("getType").invoke(d) as Int) == 2
     } catch (e: Throwable) {
-        d.displayId != Display.DEFAULT_DISPLAY && d.flags and Display.FLAG_PRESENTATION != 0 && d.name.contains("HDMI", true)
+        d.displayId != Display.DEFAULT_DISPLAY && d.flags and Display.FLAG_PRESENTATION != 0 &&
+            listOf("hdmi", "dp screen", "external").any { d.name.contains(it, true) }
     }
 
     fun sleepNow() = sh("input keyevent KEYCODE_SLEEP")
@@ -62,7 +63,8 @@ class Lid(private val c: Context, private val sh: (String) -> Out) {
     /**
      * With the lid closed and a monitor attached the Thor stays awake; a press of Power should put
      * it to sleep. Android doesn't tell apps about the power key, so a small root script watches
-     * the PMIC power key and sleeps the device. It only runs while docked with the lid closed.
+     * the PMIC power key. It runs while docked and awake, and only acts on a press (key down) made
+     * while the screen is on and the lid is closed, so the press that wakes the Thor is left alone.
      */
     fun startPowerWatcher(): Out = sh(
         "$STOP; " +
@@ -71,10 +73,13 @@ class Lid(private val c: Context, private val sh: (String) -> Out) {
         "cat > $SCRIPT <<'EOS'\n" +
         "echo \$\$ > $PID\n" +
         "getevent -lq \"\$1\" | while read -r _ code value; do\n" +
-        "  [ \"\$code\" = KEY_POWER ] && [ \"\$value\" = UP ] && input keyevent KEYCODE_SLEEP\n" +
+        "  [ \"\$code\" = KEY_POWER ] && [ \"\$value\" = DOWN ] || continue\n" +
+        "  dumpsys power | grep -q 'mWakefulness=Awake' || continue\n" +
+        "  dumpsys window displays | grep -q LID_CLOSED && input keyevent KEYCODE_SLEEP\n" +
         "done\n" +
         "EOS\n" +
-        "nohup sh $SCRIPT \"\$dev\" >/dev/null 2>&1 &"
+        "nohup sh $SCRIPT \"\$dev\" >/dev/null 2>&1 </dev/null &\n" +
+        "sleep 0.5; [ -f $PID ] || { echo 'watcher did not start'; exit 1; }"
     )
 
     fun stopPowerWatcher(): Out = sh(STOP)
@@ -82,8 +87,9 @@ class Lid(private val c: Context, private val sh: (String) -> Out) {
     companion object {
         private const val SCRIPT = "/data/local/tmp/bettersuspend-power.sh"
         private const val PID = "/data/local/tmp/bettersuspend-power.pid"
-        // the watcher shell, then its children (getevent and the read loop)
-        private const val STOP = "if [ -f $PID ]; then p=\$(cat $PID); for c in \$(cat /proc/*/stat 2>/dev/null | awk -v p=\$p '\$4==p{print \$1}'); do kill \$c; done; " +
-            "kill \$p 2>/dev/null; rm -f $PID; fi"
+        // The watcher shell's children (getevent and the read loop), then the shell. The PID file
+        // outlives a reboot, so the PID is only trusted while it is still the watcher script.
+        private const val STOP = "if [ -f $PID ]; then p=\$(cat $PID); " +
+            "if grep -q bettersuspend-power /proc/\$p/cmdline 2>/dev/null; then pkill -P \$p; kill \$p; fi; rm -f $PID; fi; true"
     }
 }

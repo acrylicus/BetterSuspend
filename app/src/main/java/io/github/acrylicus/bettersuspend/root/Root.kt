@@ -41,8 +41,9 @@ object PService : Backend {
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         return try {
-            // The service returns output only, so the exit status rides along on the last line.
-            data.writeStringArray(arrayOf("{ $cmd ; } 2>&1; echo __rc=\$?", "true"))
+            // The service returns output only, so the exit status rides along on the last line. The
+    // newline (not "; }") lets a command end in "&".
+            data.writeStringArray(arrayOf("{ $cmd\n} 2>&1; echo __rc=\$?", "true"))
             b.transact(0, data, reply, 0)
             val text = reply.createByteArray()?.let { String(it) } ?: return Out(-1, "no reply")
             val rc = text.substringAfterLast("__rc=", "").trim().toIntOrNull() ?: return Out(-1, text.trim())
@@ -78,7 +79,7 @@ object ShizukuBackend : Backend {
     override fun run(cmd: String): Out {
         if (!ready()) return Out(-1, "Shizuku not available")
         return try {
-            val p = newProcess.invoke(null, arrayOf("sh", "-c", "{ $cmd ; } 2>&1"), null, null) as Process
+            val p = newProcess.invoke(null, arrayOf("sh", "-c", "{ $cmd\n} 2>&1"), null, null) as Process
             val text = p.inputStream.bufferedReader().readText()
             Out(p.waitFor(), text.trim())
         } catch (e: Throwable) {

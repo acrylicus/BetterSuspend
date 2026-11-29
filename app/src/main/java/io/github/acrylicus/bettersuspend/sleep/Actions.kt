@@ -3,8 +3,11 @@ package io.github.acrylicus.bettersuspend.sleep
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.PowerManager
+import android.os.SystemClock
 import io.github.acrylicus.bettersuspend.data.Config
 import io.github.acrylicus.bettersuspend.root.Out
 import io.github.acrylicus.bettersuspend.root.shq
@@ -24,7 +27,18 @@ interface SleepAction {
     val asleep: String get() = "$label paused"
     fun wanted(cfg: Config): Boolean
     fun sleep(env: Env): String?
-    fun wake(env: Env, before: String)
+    /** False if it couldn't be put back: the Ledger keeps it and it is tried again. */
+    fun wake(env: Env, before: String): Boolean
+}
+
+/** Polls [check] for up to [ms]; Wi-Fi, Bluetooth and Battery Saver change state a moment after the command. */
+fun settle(ms: Long = 5_000, check: () -> Boolean): Boolean {
+    val until = SystemClock.elapsedRealtime() + ms
+    while (true) {
+        if (check()) return true
+        if (SystemClock.elapsedRealtime() >= until) return false
+        Thread.sleep(250)
+    }
 }
 
 object WifiAction : SleepAction {
@@ -32,13 +46,38 @@ object WifiAction : SleepAction {
     override val label = "Wi-Fi"
     override val asleep = "Wi-Fi off"
     override fun wanted(cfg: Config) = cfg.sleepWifi
-    private fun on(env: Env) = env.sh("cmd wifi status").text.lineSequence().firstOrNull()?.contains("enabled") == true
+    fun on(env: Env) = env.sh("cmd wifi status").text.lineSequence().firstOrNull()?.contains("enabled") == true
     override fun sleep(env: Env): String? {
         if (!on(env)) return null
         return if (env.sh("svc wifi disable").ok) "on" else null
     }
-    override fun wake(env: Env, before: String) {
-        if (before == "on" && !on(env)) env.sh("svc wifi enable")
+    override fun wake(env: Env, before: String): Boolean {
+        if (before != "on" || on(env)) return true
+        env.sh("svc wifi enable")
+        return settle { on(env) }
+    }
+}
+
+/**
+ * Android switches Wireless debugging off whenever Wi-Fi goes off, and leaves it off. This changes
+ * nothing at sleep: it notes that Wireless debugging was on, and switches it back on once Wi-Fi has
+ * reconnected (Android refuses before that). Until then the Ledger keeps it and it is retried.
+ */
+object AdbWifiAction : SleepAction {
+    override val id = "adbwifi"
+    override val label = "Wireless debugging"
+    override val asleep = ""
+    private const val KEY = "adb_wifi_enabled"
+    override fun wanted(cfg: Config) = cfg.sleepWifi
+    override fun sleep(env: Env): String? =
+        if (WifiAction.on(env) && env.sh("settings get global $KEY").text.trim() == "1") "on" else null
+    override fun wake(env: Env, before: String): Boolean {
+        if (env.sh("settings get global $KEY").text.trim() == "1") return true
+        val cm = env.context.getSystemService(ConnectivityManager::class.java)
+        val wifi = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        if (!wifi) return false
+        env.sh("settings put global $KEY 1")
+        return settle(3_000) { env.sh("settings get global $KEY").text.trim() == "1" }
     }
 }
 
@@ -47,13 +86,16 @@ object BluetoothAction : SleepAction {
     override val label = "Bluetooth"
     override val asleep = "Bluetooth off"
     override fun wanted(cfg: Config) = cfg.sleepBluetooth
-    private fun on(env: Env) = env.sh("settings get global bluetooth_on").text.trim() == "1"
+    // 2 = on while airplane mode is on
+    private fun on(env: Env) = env.sh("settings get global bluetooth_on").text.trim().let { it == "1" || it == "2" }
     override fun sleep(env: Env): String? {
         if (!on(env)) return null
         return if (env.sh("cmd bluetooth_manager disable || svc bluetooth disable").ok) "on" else null
     }
-    override fun wake(env: Env, before: String) {
-        if (before == "on" && !on(env)) env.sh("cmd bluetooth_manager enable || svc bluetooth enable")
+    override fun wake(env: Env, before: String): Boolean {
+        if (before != "on" || on(env)) return true
+        env.sh("cmd bluetooth_manager enable || svc bluetooth enable")
+        return settle { on(env) }
     }
 }
 
@@ -76,13 +118,16 @@ object BatterySaverAction : SleepAction {
         val prev = env.sh("settings get global $KEY").text.trim().ifEmpty { "null" }
         val next = if (prev == "null") NO_NIGHT else if (prev.contains("enable_night_mode=")) prev.replace(Regex("enable_night_mode=\\w+"), NO_NIGHT) else "$prev,$NO_NIGHT"
         if (!env.sh("settings put global $KEY ${shq(next)}").ok) return null
-        if (!env.sh("cmd power set-mode 1").ok) { restore(env, prev); return null }
+        // Android refuses Battery Saver while plugged in, and the command still succeeds
+        if (!env.sh("cmd power set-mode 1").ok || !settle(3_000) { on(env) }) { restore(env, prev); return null }
         return prev
     }
     // Only turned off again if it is still on: the user may have changed it in the meantime.
-    override fun wake(env: Env, before: String) {
+    override fun wake(env: Env, before: String): Boolean {
         if (on(env)) env.sh("cmd power set-mode 0")
+        if (!settle(3_000) { !on(env) }) return false
         restore(env, before)
+        return true
     }
     private fun restore(env: Env, prev: String) {
         // 0.4 dev builds stored "off" here, before the constants were kept
@@ -100,7 +145,7 @@ object Conditions {
         return when {
             cfg.skipCharging && plugged -> "charging"
             cfg.batteryBelow in 1..99 && level > cfg.batteryBelow -> "battery above ${cfg.batteryBelow}%"
-            cfg.onlyWithSaver && !saver -> "Battery Saver is off"
+            cfg.onlyWithSaver && !cfg.sleepSaver && !saver -> "Battery Saver is off"
             cfg.schedule && !inWindow(cfg.scheduleFrom, cfg.scheduleTo) -> "outside the schedule"
             else -> null
         }
@@ -108,6 +153,10 @@ object Conditions {
 
     fun inWindow(from: Int, to: Int, now: Calendar = Calendar.getInstance()): Boolean {
         val m = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-        return if (from <= to) m in from until to else m >= from || m < to
+        return when {
+            from == to -> true  // a window from a time to the same time is all day
+            from < to -> m in from until to
+            else -> m >= from || m < to
+        }
     }
 }

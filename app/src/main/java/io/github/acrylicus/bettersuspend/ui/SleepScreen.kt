@@ -39,8 +39,10 @@ fun SleepScreen(model: Model) {
                 SwitchRow("Deep sleep when the screen turns off", cfg.forceDoze, { model.set("force_doze", it) }, Icons.Outlined.Bedtime,
                     if (cfg.forceDoze) "Starts after the grace period below." else "Doze is on, but starts on Android's schedule (about an hour).")
                 RowDivider()
+                val presets = listOf(0 to "Now", 5 to "5 s", 10 to "10 s", 30 to "30 s", 60 to "1 min", 300 to "5 min")
                 ChoiceRow(
-                    "Grace period", listOf(0 to "Now", 5 to "5 s", 10 to "10 s", 30 to "30 s", 60 to "1 min", 300 to "5 min"),
+                    // a value carried over from 0.3's slider shows as its own option
+                    "Grace period", if (presets.any { it.first == cfg.graceS }) presets else (presets + (cfg.graceS to "${cfg.graceS} s")).sortedBy { it.first },
                     cfg.graceS, { model.set("grace_s", it) },
                     subtitle = "How long to wait after the screen turns off. Avoids acting on a quick tap of Power."
                 )
@@ -54,7 +56,8 @@ fun SleepScreen(model: Model) {
         }
         item {
             Section("While asleep", footer = "Each one is put back on wake, only if BetterSuspend changed it.") {
-                SwitchRow("Turn off Wi-Fi", cfg.sleepWifi, { model.set("sleep_wifi", it) }, Icons.Outlined.Wifi)
+                SwitchRow("Turn off Wi-Fi", cfg.sleepWifi, { model.set("sleep_wifi", it) }, Icons.Outlined.Wifi,
+                    "Wireless debugging is switched back on too, if it was on.")
                 RowDivider()
                 SwitchRow("Turn off Bluetooth", cfg.sleepBluetooth, { model.set("sleep_bt", it) }, Icons.Outlined.Bluetooth,
                     "Controllers and headphones disconnect while it sleeps.")
@@ -64,12 +67,13 @@ fun SleepScreen(model: Model) {
             }
         }
         item {
-            Section("Only do those when", footer = "Applies to the while-asleep list and paused apps. Deep sleep always runs.") {
+            Section("Only do those when", footer = "Applies to the while-asleep list, paused apps and syncs. Deep sleep always runs.") {
                 SwitchRow("Not charging", cfg.skipCharging, { model.set("cond_skip_charging", it) }, Icons.Outlined.BatteryChargingFull)
                 RowDivider()
                 BatteryRow(cfg.batteryBelow) { model.set("cond_battery_below", it) }
                 RowDivider()
-                SwitchRow("Battery Saver is already on", cfg.onlyWithSaver, { model.set("cond_saver_only", it) }, Icons.Outlined.BatterySaver)
+                SwitchRow("Battery Saver is already on", cfg.onlyWithSaver && !cfg.sleepSaver, { model.set("cond_saver_only", it) }, Icons.Outlined.BatterySaver,
+                    if (cfg.sleepSaver) "Not with \"Turn on Battery Saver\" above: it would never turn on." else null, enabled = !cfg.sleepSaver)
                 RowDivider()
                 SwitchRow("Within a time window", cfg.schedule, { model.set("cond_schedule", it) }, Icons.Outlined.Schedule,
                     "${clock(cfg.scheduleFrom)} to ${clock(cfg.scheduleTo)}")

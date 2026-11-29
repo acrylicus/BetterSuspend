@@ -16,6 +16,7 @@ import io.github.acrylicus.bettersuspend.R
 import io.github.acrylicus.bettersuspend.data.Store
 import io.github.acrylicus.bettersuspend.doze.DozeGate
 import io.github.acrylicus.bettersuspend.lid.Lid
+import io.github.acrylicus.bettersuspend.sleep.KeyMapperStateReceiver
 import io.github.acrylicus.bettersuspend.ui.MainActivity
 import rikka.shizuku.Shizuku
 
@@ -36,6 +37,9 @@ class SuspendService : Service() {
         }
     }
 
+    // Key Mapper may announce its state without addressing this app; a runtime receiver still hears it.
+    private val keyMapper = KeyMapperStateReceiver()
+
     // Shizuku may come up after us at boot; apply the settings as soon as it does.
     private val binderListener = Shizuku.OnBinderReceivedListener { engine.applySettings() }
 
@@ -55,6 +59,8 @@ class SuspendService : Service() {
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(ACTION_PERIODIC)
         }, RECEIVER_NOT_EXPORTED)
+        registerReceiver(keyMapper, IntentFilter(KeyMapperStateReceiver.ACTION), RECEIVER_EXPORTED)
+        current = engine
         displays = Lid(this) { DozeGate(Store.of(this).config.value).sh(it) }
             .watchDisplays(onDisconnect = { engine.onExternalDisplayRemoved() }, onChange = { engine.onDockChanged() })
         Shizuku.addBinderReceivedListenerSticky(binderListener)
@@ -69,7 +75,9 @@ class SuspendService : Service() {
 
     override fun onDestroy() {
         running = false
+        current = null
         unregisterReceiver(receiver)
+        unregisterReceiver(keyMapper)
         displays?.let { l -> getSystemService(DisplayManager::class.java).unregisterDisplayListener(l) }
         Shizuku.removeBinderReceivedListener(binderListener)
         engine.shutdown()
@@ -97,6 +105,9 @@ class SuspendService : Service() {
         const val ACTION_PERIODIC = "io.github.acrylicus.bettersuspend.PERIODIC_SYNC"
         @Volatile var running = false
             private set
+        /** The running service's engine, for the alarm receiver (same process). */
+        @Volatile var current: Engine? = null
+            private set
 
         fun start(c: Context) = c.startForegroundService(Intent(c, SuspendService::class.java))
         fun stop(c: Context) = c.stopService(Intent(c, SuspendService::class.java))
@@ -113,9 +124,15 @@ class BootReceiver : BroadcastReceiver() {
     }
 }
 
-/** The periodic-sync alarm, forwarded to the running service. */
+/**
+ * The periodic-sync alarm. Handed straight to the engine, which takes a wake lock before this
+ * returns (the alarm's own wake lock ends here). If the service isn't running it is started; it
+ * then picks the sleep up and schedules the next alarm itself.
+ */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        context.sendBroadcast(Intent(SuspendService.ACTION_PERIODIC).setPackage(context.packageName))
+        val engine = SuspendService.current
+        if (engine != null) engine.onPeriodicSync()
+        else if (Store.of(context).config.value.enabled) runCatching { SuspendService.start(context) }
     }
 }

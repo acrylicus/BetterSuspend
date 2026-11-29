@@ -14,6 +14,7 @@ import java.util.Locale
 data class Config(
     val enabled: Boolean = false,
     val riskAck: Boolean = false,
+    val setupDone: Boolean = false,
     // deep sleep (Doze)
     val forceDoze: Boolean = true,
     val graceS: Int = 10,
@@ -70,6 +71,7 @@ class Store private constructor(private val c: Context) {
         Config(
             enabled = getBoolean("enabled", false),
             riskAck = getBoolean("risk_ack", false),
+            setupDone = getBoolean("setup_done", false),
             forceDoze = getBoolean("force_doze", true),
             graceS = getInt("grace_s", getInt("delay_s", 10)),
             deep = getString("depth", "deep") == "deep",

@@ -63,7 +63,7 @@ class DozeGate(private val cfg: Config) {
             "echo idle=\$(device_config get device_idle idle_to); echo build=\$(getprop ro.build.display.id); " +
             "echo keep=\$(settings get system $KEEP_LIST); " +
             "dumpsys window displays | grep -o 'mLidState=LID_[A-Z]*'; " +
-            "dumpsys deviceidle | grep -E 'mLightEnabled|mForceIdle|mState='"
+            "dumpsys deviceidle | grep -E 'mLightEnabled|mDeepEnabled|mForceIdle|mState='"
         )
         if (!out.ok) return null
         val t = out.text
@@ -81,19 +81,25 @@ class DozeGate(private val cfg: Config) {
     /** Applies the settings, then enables Doze. On any failure Doze is switched off. */
     fun enable(): Out {
         sh(PROTECT)
-        val doze = if (cfg.useDeep) "dumpsys deviceidle enable all"
-        else "dumpsys deviceidle disable deep; dumpsys deviceidle enable light"
-        val out = sh("$setGate; $doze >/dev/null")
+        val out = sh("$setGate; $dozeOn >/dev/null")
         if (!out.ok) sh(DOZE_OFF)
         return out
     }
 
-    /** Re-asserts the settings, then forces Doze. On any failure Doze is switched off. */
+    /**
+     * Re-asserts the settings and enables Doze (it may have been switched off since, or never
+     * switched on if root came up late at boot), then forces it. On any failure Doze is switched
+     * off. dumpsys exits 0 even when it refuses, so its "Unable to …" reply counts as a failure.
+     */
     fun force(): Out {
-        val out = sh("$setGate; dumpsys deviceidle force-idle ${if (cfg.useDeep) "deep" else "light"}")
-        if (!out.ok) sh(DOZE_OFF)
-        return out
+        val out = sh("$setGate; $dozeOn >/dev/null; dumpsys deviceidle force-idle ${if (cfg.useDeep) "deep" else "light"}")
+        val refused = out.text.contains("Unable")
+        if (!out.ok || refused) sh(DOZE_OFF)
+        return if (refused) Out(1, out.text) else out
     }
+
+    private val dozeOn get() = if (cfg.useDeep) "dumpsys deviceidle enable all"
+        else "dumpsys deviceidle disable deep; dumpsys deviceidle enable light"
 
     fun unforce(): Out = sh("dumpsys deviceidle unforce")
 
@@ -111,10 +117,11 @@ class DozeGate(private val cfg: Config) {
         private const val KEEP_LIST = "app_whiteList"
         private const val PROTECT = "k=\$(settings get system $KEEP_LIST); case \",\$k,\" in *,$PKG,*) ;; " +
             "*) if [ -z \"\$k\" ] || [ \"\$k\" = null ]; then settings put system $KEEP_LIST $PKG; " +
-            "else settings put system $KEEP_LIST \"\$k,$PKG\"; fi ;; esac"
+            "else settings put system $KEEP_LIST \"\$k,$PKG\"; fi ;; esac; " +
+            "dumpsys deviceidle whitelist +$PKG >/dev/null"
         private const val UNPROTECT = "k=\$(echo \",\$(settings get system $KEEP_LIST),\" | sed 's/,$PKG,/,/g; s/^,//; s/,\$//'); " +
             "if [ -z \"\$k\" ] || [ \"\$k\" = null ]; then settings delete system $KEEP_LIST; " +
-            "else settings put system $KEEP_LIST \"\$k\"; fi"
+            "else settings put system $KEEP_LIST \"\$k\"; fi; dumpsys deviceidle whitelist -$PKG >/dev/null"
 
         /** Firmware builds the fixes have actually been tested on. */
         val TESTED_BUILDS = setOf("Thor_V1.0.0.377_20260206_165408_user")

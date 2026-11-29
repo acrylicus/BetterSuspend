@@ -34,7 +34,7 @@ fun LidScreen(model: Model) {
                 RowDivider()
                 SwitchRow("Charge normally with the lid closed", cfg.lidChargeSeparation, { model.set("lid_charge_sep", it) },
                     Icons.Outlined.BatteryChargingFull,
-                    "Turns Charging Separation off while the lid is closed so the battery charges, and back on when it opens.")
+                    "When the screen goes off with the lid closed, Charging Separation turns off so the battery charges. It comes back on once the lid is open.")
             }
         }
         item {
