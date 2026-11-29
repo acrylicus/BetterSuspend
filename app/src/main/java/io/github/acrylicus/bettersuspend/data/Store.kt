@@ -1,0 +1,253 @@
+package io.github.acrylicus.bettersuspend.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+
+/** Everything the user can set. Keys from 0.1–0.3 are kept, so settings survive the update. */
+data class Config(
+    val enabled: Boolean = false,
+    val riskAck: Boolean = false,
+    // deep sleep (Doze)
+    val forceDoze: Boolean = true,
+    val graceS: Int = 10,
+    val deep: Boolean = true,
+    val reforce: Boolean = true,
+    val blockRecompile: Boolean = true,
+    val idleHours: Int = 24,
+    val fwGuard: Boolean = true,
+    val backend: String = "auto",
+    val startAtBoot: Boolean = true,
+    // while asleep
+    val sleepWifi: Boolean = false,
+    val sleepBluetooth: Boolean = false,
+    val sleepSaver: Boolean = false,
+    // conditions for the while-asleep actions
+    val skipCharging: Boolean = false,
+    val batteryBelow: Int = 0,          // 0 = any level
+    val onlyWithSaver: Boolean = false,
+    val schedule: Boolean = false,
+    val scheduleFrom: Int = 22 * 60,    // minutes after midnight
+    val scheduleTo: Int = 7 * 60,
+    // lid and dock
+    val lidFalseWake: Boolean = true,
+    val lidDisplaySleep: Boolean = false,
+    val lidPowerSleep: Boolean = false,
+    val lidChargeSeparation: Boolean = false,
+    // apps
+    val apps: Set<String> = emptySet(),
+    val syncBefore: Boolean = false,
+    val syncAfter: Boolean = false,
+    val syncPeriodic: Boolean = false,
+    val syncEveryH: Int = 6,
+    val syncMinutes: Int = 5,
+    // misc
+    val checkUpdates: Boolean = true,
+) {
+    // Deep Doze without the recompile block is the combination that kills suspended games.
+    val useDeep get() = deep && blockRecompile
+    val sleepActionsOn get() = sleepWifi || sleepBluetooth || sleepSaver || apps.isNotEmpty()
+}
+
+class Store private constructor(private val c: Context) {
+    val prefs: SharedPreferences = c.getSharedPreferences("${c.packageName}_preferences", Context.MODE_PRIVATE)
+    private val _config = MutableStateFlow(read())
+    val config: StateFlow<Config> = _config
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> _config.value = read() }
+
+    init {
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        Sessions.migrate(this)
+    }
+
+    private fun read(): Config = with(prefs) {
+        Config(
+            enabled = getBoolean("enabled", false),
+            riskAck = getBoolean("risk_ack", false),
+            forceDoze = getBoolean("force_doze", true),
+            graceS = getInt("grace_s", getInt("delay_s", 10)),
+            deep = getString("depth", "deep") == "deep",
+            reforce = getBoolean("reforce", true),
+            blockRecompile = getBoolean("block_recompile", true),
+            idleHours = getString("idle_hours", "24")?.toIntOrNull() ?: 24,
+            fwGuard = getBoolean("fw_guard", true),
+            backend = getString("backend", "auto") ?: "auto",
+            startAtBoot = getBoolean("start_at_boot", true),
+            sleepWifi = getBoolean("sleep_wifi", false),
+            sleepBluetooth = getBoolean("sleep_bt", false),
+            sleepSaver = getBoolean("sleep_saver", false),
+            skipCharging = getBoolean("cond_skip_charging", false),
+            batteryBelow = getInt("cond_battery_below", 0),
+            onlyWithSaver = getBoolean("cond_saver_only", false),
+            schedule = getBoolean("cond_schedule", false),
+            scheduleFrom = getInt("cond_from", 22 * 60),
+            scheduleTo = getInt("cond_to", 7 * 60),
+            lidFalseWake = getBoolean("lid_false_wake", true),
+            lidDisplaySleep = getBoolean("lid_display_sleep", false),
+            lidPowerSleep = getBoolean("lid_power_sleep", false),
+            lidChargeSeparation = getBoolean("lid_charge_sep", false),
+            apps = getStringSet("apps", emptySet())!!.toSet(),
+            syncBefore = getBoolean("sync_before", false),
+            syncAfter = getBoolean("sync_after", false),
+            syncPeriodic = getBoolean("sync_periodic", false),
+            syncEveryH = getInt("sync_every_h", 6),
+            syncMinutes = getInt("sync_minutes", 5),
+            checkUpdates = getBoolean("check_updates", true),
+        )
+    }
+
+    fun set(key: String, value: Any) {
+        prefs.edit().apply {
+            when (value) {
+                is Boolean -> putBoolean(key, value)
+                is Int -> putInt(key, value)
+                is String -> putString(key, value)
+                is Set<*> -> putStringSet(key, value.map { it.toString() }.toSet())
+                else -> error("unsupported $key")
+            }
+        }.apply()
+    }
+
+    fun setApp(id: String, on: Boolean) = set("apps", if (on) _config.value.apps + id else _config.value.apps - id)
+
+    /** The firmware build BetterSuspend was last switched on with. */
+    var build: String
+        get() = prefs.getString("build", "").orEmpty()
+        set(v) { prefs.edit().putString("build", v).apply() }
+
+    var lastError: String
+        get() = prefs.getString("error", "").orEmpty()
+        set(v) { prefs.edit().putString("error", v).apply() }
+
+    companion object {
+        @Volatile private var instance: Store? = null
+        fun of(c: Context): Store = instance ?: synchronized(this) {
+            instance ?: Store(c.applicationContext).also { instance = it }
+        }
+    }
+}
+
+/** One screen-off period. Rates are only meaningful for sessions of 10 minutes or more. */
+data class Session(
+    val start: Long, val end: Long,
+    val usedMah: Double,                // positive = drained
+    val pctPerHour: Double?,            // null: too short, or charged
+    val deepSleepPct: Int?,             // share of the time the CPU was suspended
+    val charged: Boolean = false,
+    val reforces: Int = 0,
+    val actions: List<String> = emptyList(),
+) {
+    val hours get() = (end - start) / 3_600_000.0
+    fun json() = JSONObject().put("s", start).put("e", end).put("mah", usedMah)
+        .put("r", pctPerHour ?: JSONObject.NULL).put("d", deepSleepPct ?: JSONObject.NULL)
+        .put("c", charged).put("f", reforces).put("a", JSONArray(actions))
+
+    companion object {
+        fun from(o: JSONObject) = Session(
+            o.getLong("s"), o.getLong("e"), o.optDouble("mah", 0.0),
+            if (o.isNull("r")) null else o.getDouble("r"),
+            if (o.isNull("d")) null else o.getInt("d"),
+            o.optBoolean("c"), o.optInt("f"),
+            o.optJSONArray("a")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
+        )
+    }
+}
+
+object Sessions {
+    private const val KEY = "sessions_v2"
+    private const val MAX = 200
+
+    fun all(s: Store): List<Session> {
+        val a = JSONArray(s.prefs.getString(KEY, "[]"))
+        return List(a.length()) { Session.from(a.getJSONObject(it)) }
+    }
+
+    fun add(s: Store, x: Session) {
+        val list = (listOf(x) + all(s)).take(MAX)
+        s.prefs.edit().putString(KEY, JSONArray(list.map { it.json() }).toString()).apply()
+    }
+
+    fun clear(s: Store) = s.prefs.edit().remove(KEY).apply()
+
+    /** Sessions long enough, not charging, with a rate: what the averages are built from. */
+    fun usable(list: List<Session>) = list.filter { !it.charged && it.pctPerHour != null && it.hours >= 1 }
+
+    /** Time-weighted drain over usable sessions. */
+    fun averageRate(list: List<Session>): Double? {
+        val u = usable(list)
+        val h = u.sumOf { it.hours }
+        return if (h <= 0) null else u.sumOf { it.hours * it.pctPerHour!! } / h
+    }
+
+    /** 0.3's text log ("20 Nov 15:57 → 20 Nov 17:03 (1.1 h): 32 mAh, 0.46 %/h") into sessions, once. */
+    fun migrate(s: Store) {
+        val old = s.prefs.getString("session_log", null) ?: return
+        if (s.prefs.contains(KEY)) return
+        val fmt = SimpleDateFormat("d MMM HH:mm yyyy", Locale.ENGLISH)
+        val year = Calendar.getInstance().get(Calendar.YEAR)
+        val re = Regex("""^(\d+ \w+ \d\d:\d\d) → (\d+ \w+ \d\d:\d\d) \([^)]*\): (.*)$""")
+        val list = old.split('\n').mapNotNull { line ->
+            val m = re.find(line.trim()) ?: return@mapNotNull null
+            val start = runCatching { fmt.parse("${m.groupValues[1]} $year")!!.time }.getOrNull() ?: return@mapNotNull null
+            val end = runCatching { fmt.parse("${m.groupValues[2]} $year")!!.time }.getOrNull() ?: return@mapNotNull null
+            val rest = m.groupValues[3]
+            val mah = Regex("""(-?\d+) mAh""").find(rest)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+            val rate = Regex("""(-?[\d.]+) %/h""").find(rest)?.groupValues?.get(1)?.toDoubleOrNull()
+            val charged = rest.contains("charg") || mah < 0
+            val reforces = Regex("""re-forced (\d+)""").find(rest)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            Session(start, end, mah, if (charged) null else rate, null, charged, reforces)
+        }
+        s.prefs.edit().putString(KEY, JSONArray(list.map { it.json() }).toString()).apply()
+    }
+}
+
+/** What BetterSuspend did, newest first, for the in-app log and diagnostics. */
+object Log {
+    private const val KEY = "activity"
+    private const val MAX = 300
+
+    data class Entry(val time: Long, val text: String)
+
+    fun add(s: Store, text: String) = synchronized(this) {
+        val a = JSONArray(s.prefs.getString(KEY, "[]"))
+        val out = JSONArray().put(JSONObject().put("t", System.currentTimeMillis()).put("m", text))
+        for (i in 0 until minOf(a.length(), MAX - 1)) out.put(a.get(i))
+        s.prefs.edit().putString(KEY, out.toString()).apply()
+    }
+
+    fun all(s: Store): List<Entry> {
+        val a = JSONArray(s.prefs.getString(KEY, "[]"))
+        return List(a.length()) { a.getJSONObject(it).let { o -> Entry(o.getLong("t"), o.getString("m")) } }
+    }
+
+    fun clear(s: Store) = s.prefs.edit().remove(KEY).apply()
+}
+
+/**
+ * What a sleep changed and must put back, keyed by action id. Kept in preferences so a restart of
+ * the app during sleep (killed, updated) still restores exactly what was changed and nothing else.
+ */
+object Ledger {
+    private const val KEY = "ledger"
+
+    fun get(s: Store): Map<String, String> {
+        val o = JSONObject(s.prefs.getString(KEY, "{}"))
+        return o.keys().asSequence().associateWith { o.getString(it) }
+    }
+
+    fun put(s: Store, id: String, before: String) = synchronized(this) {
+        val o = JSONObject(s.prefs.getString(KEY, "{}")).put(id, before)
+        s.prefs.edit().putString(KEY, o.toString()).commit()
+    }
+
+    fun remove(s: Store, id: String) = synchronized(this) {
+        val o = JSONObject(s.prefs.getString(KEY, "{}")).apply { remove(id) }
+        s.prefs.edit().putString(KEY, o.toString()).commit()
+    }
+}

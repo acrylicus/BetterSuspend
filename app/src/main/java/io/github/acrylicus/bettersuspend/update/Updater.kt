@@ -1,0 +1,116 @@
+package io.github.acrylicus.bettersuspend.update
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import io.github.acrylicus.bettersuspend.BuildConfig
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
+/**
+ * Updates from the GitHub releases: newest release, its APK, the APK's SHA-256 (GitHub's asset
+ * digest, else the "SHA-256:" line in the release notes) and the same signing key as this app.
+ * Installing goes through Android's own installer, which asks the user to confirm.
+ */
+object Updater {
+    private const val API = "https://api.github.com/repos/acrylicus/BetterSuspend/releases/latest"
+
+    data class Release(val version: String, val notes: String, val apkUrl: String, val apkName: String, val sha256: String?)
+
+    fun latest(): Release {
+        val o = JSONObject(get(API))
+        val assets = o.getJSONArray("assets")
+        val apk = (0 until assets.length()).map { assets.getJSONObject(it) }.first { it.getString("name").endsWith(".apk") }
+        val notes = o.optString("body")
+        val sha = apk.optString("digest").removePrefix("sha256:").takeIf { it.length == 64 }
+            ?: Regex("""SHA-256:\s*`?([0-9a-fA-F]{64})""").find(notes)?.groupValues?.get(1)
+        return Release(o.getString("tag_name").removePrefix("v"), notes, apk.getString("browser_download_url"), apk.getString("name"), sha)
+    }
+
+    fun newer(r: Release) = compare(r.version, BuildConfig.VERSION_NAME) > 0
+
+    fun compare(a: String, b: String): Int {
+        val x = a.split('.', '-').map { it.toIntOrNull() ?: 0 }
+        val y = b.split('.', '-').map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(x.size, y.size)) {
+            val d = (x.getOrElse(i) { 0 }).compareTo(y.getOrElse(i) { 0 })
+            if (d != 0) return d
+        }
+        return 0
+    }
+
+    /** Downloads and checks the APK; throws with a readable reason if anything doesn't match. */
+    fun download(c: Context, r: Release, progress: (Float) -> Unit): File {
+        val sha = r.sha256 ?: error("The release has no checksum, so it can't be verified.")
+        val f = File(c.cacheDir, "update.apk")
+        val conn = (URL(r.apkUrl).openConnection() as HttpURLConnection).apply { instanceFollowRedirects = true }
+        val total = conn.contentLengthLong
+        val md = MessageDigest.getInstance("SHA-256")
+        conn.inputStream.use { input ->
+            f.outputStream().use { out ->
+                val buf = ByteArray(64 * 1024)
+                var done = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    md.update(buf, 0, n)
+                    done += n
+                    if (total > 0) progress(done.toFloat() / total)
+                }
+            }
+        }
+        val got = md.digest().joinToString("") { "%02x".format(it) }
+        if (!got.equals(sha, ignoreCase = true)) { f.delete(); error("The download doesn't match its checksum.") }
+        if (!sameSigner(c, f)) { f.delete(); error("The download isn't signed with the same key as this app.") }
+        return f
+    }
+
+    private fun sameSigner(c: Context, apk: File): Boolean {
+        val pm = c.packageManager
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES
+        val mine = pm.getPackageInfo(c.packageName, flags).signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
+        val theirs = pm.getPackageArchiveInfo(apk.path, flags)?.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
+        return mine != null && mine == theirs
+    }
+
+    fun install(c: Context, apk: File) {
+        val installer = c.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        val id = installer.createSession(params)
+        installer.openSession(id).use { s ->
+            s.openWrite("update.apk", 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; s.fsync(out) }
+            val pi = PendingIntent.getBroadcast(
+                c, id, Intent(c, InstallReceiver::class.java),
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            s.commit(pi.intentSender)
+        }
+    }
+
+    private fun get(url: String): String {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.setRequestProperty("Accept", "application/vnd.github+json")
+        conn.connectTimeout = 10_000
+        conn.readTimeout = 10_000
+        return conn.inputStream.bufferedReader().readText()
+    }
+}
+
+/** Android asks the user to confirm the install; this opens that dialog. */
+class InstallReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1) == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            @Suppress("DEPRECATION")
+            (intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))?.let {
+                context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+    }
+}

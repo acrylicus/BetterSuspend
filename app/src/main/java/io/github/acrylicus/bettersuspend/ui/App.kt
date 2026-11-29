@@ -1,0 +1,197 @@
+package io.github.acrylicus.bettersuspend.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Laptop
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+
+enum class Tab(val label: String, val icon: ImageVector) {
+    Home("Home", Icons.Outlined.Home),
+    Sleep("Sleep", Icons.Outlined.Bedtime),
+    Lid("Lid", Icons.Outlined.Laptop),
+    Apps("Apps", Icons.Outlined.Apps),
+    Stats("Stats", Icons.Outlined.BarChart),
+    Settings("Settings", Icons.Outlined.Settings),
+}
+
+@Composable
+fun App(model: Model, requestShizuku: () -> Unit) {
+    val cfg by model.config.collectAsState()
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) { model.refresh(); delay(4_000) }
+        }
+    }
+    val snackbar = remember { SnackbarHostState() }
+    val message by model.message.collectAsState()
+    LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); model.consumeMessage() } }
+
+    if (!cfg.riskAck) {
+        Welcome(onAccept = { model.set("risk_ack", true) })
+        return
+    }
+    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val rail = maxWidth > maxHeight || maxWidth >= 600.dp
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = {
+                if (!rail) NavigationBar {
+                    Tab.entries.forEach { t ->
+                        NavigationBarItem(selected = tab == t, onClick = { tab = t }, icon = { Icon(t.icon, null) }, label = { Text(t.label) })
+                    }
+                }
+            },
+        ) { pad ->
+            Row(Modifier.padding(pad).fillMaxSize()) {
+                if (rail) NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Spacer(Modifier.height(8.dp))
+                    Tab.entries.forEach { t ->
+                        NavigationRailItem(selected = tab == t, onClick = { tab = t }, icon = { Icon(t.icon, null) }, label = { Text(t.label) })
+                    }
+                }
+                AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") { t ->
+                    when (t) {
+                        Tab.Home -> HomeScreen(model) { tab = it }
+                        Tab.Sleep -> SleepScreen(model)
+                        Tab.Lid -> LidScreen(model)
+                        Tab.Apps -> AppsScreen(model)
+                        Tab.Stats -> StatsScreen(model)
+                        Tab.Settings -> SettingsScreen(model, requestShizuku)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A screen's scrolling column, centred and capped in width so lines stay readable on the wide top screen. */
+@Composable
+fun Page(title: String, subtitle: String? = null, content: LazyListScope.() -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            Modifier.widthIn(max = 760.dp).fillMaxWidth(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                Column(Modifier.padding(start = 4.dp)) {
+                    Text(title, style = MaterialTheme.typography.headlineSmall)
+                    if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun Welcome(onAccept: () -> Unit) {
+    var ticked by remember { mutableStateOf(false) }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Box(contentAlignment = Alignment.Center) {
+            LazyColumn(
+                Modifier.widthIn(max = 620.dp).fillMaxWidth(),
+                contentPadding = PaddingValues(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                item { MoonBadge(size = 56) }
+                item {
+                    Text("BetterSuspend", style = MaterialTheme.typography.displaySmall)
+                    Text(
+                        "Close the lid, and the Thor sleeps properly without killing the game you left open.",
+                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                item {
+                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Bullet("Deep sleep a few seconds after the lid closes: days of standby instead of about one.")
+                            Bullet("Wi-Fi, Bluetooth and background apps can pause while it sleeps, and come back on wake.")
+                            Bullet("Uses the Thor's own root service. Switching it off puts everything back to stock.")
+                        }
+                    }
+                }
+                item {
+                    SwitchRow(
+                        "I understand, and I use this at my own risk", ticked, { ticked = it },
+                        subtitle = "It changes Android system settings with root access. It has been tested on one Thor (firmware 1.0.0.377). It can't damage the device."
+                    )
+                }
+                item {
+                    androidx.compose.material3.Button(onClick = onAccept, enabled = ticked, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                        Text("Continue")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Bullet(text: String) = Row {
+    Text("•", color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 10.dp))
+    Text(text, style = MaterialTheme.typography.bodyLarge)
+}
+
+@Composable
+fun MoonBadge(size: Int = 48, active: Boolean = true) {
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(size.dp)) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.Outlined.Bedtime, null, Modifier.size((size * 0.55f).dp),
+                tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

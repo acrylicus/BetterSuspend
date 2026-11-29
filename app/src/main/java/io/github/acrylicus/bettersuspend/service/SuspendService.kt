@@ -1,0 +1,118 @@
+package io.github.acrylicus.bettersuspend.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.display.DisplayManager
+import android.os.IBinder
+import android.os.PowerManager
+import io.github.acrylicus.bettersuspend.R
+import io.github.acrylicus.bettersuspend.data.Store
+import io.github.acrylicus.bettersuspend.doze.DozeGate
+import io.github.acrylicus.bettersuspend.lid.Lid
+import io.github.acrylicus.bettersuspend.ui.MainActivity
+import rikka.shizuku.Shizuku
+
+/** Foreground service: feeds screen, idle, power and display events to the [Engine]. */
+class SuspendService : Service() {
+    private lateinit var engine: Engine
+    private var displays: DisplayManager.DisplayListener? = null
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> engine.onScreenOff()
+                Intent.ACTION_SCREEN_ON -> { engine.onScreenOn(); engine.onDockChanged() }
+                PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> engine.onIdleModeChanged()
+                Intent.ACTION_POWER_CONNECTED -> engine.onPowerConnected()
+                ACTION_PERIODIC -> engine.onPeriodicSync()
+            }
+        }
+    }
+
+    // Shizuku may come up after us at boot; apply the settings as soon as it does.
+    private val binderListener = Shizuku.OnBinderReceivedListener { engine.applySettings() }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        running = true
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Status", NotificationManager.IMPORTANCE_MIN))
+        startForeground(1, notification("Starting"))
+        engine = Engine(this) { report(it) }
+        registerReceiver(receiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(ACTION_PERIODIC)
+        }, RECEIVER_NOT_EXPORTED)
+        displays = Lid(this) { DozeGate(Store.of(this).config.value).sh(it) }
+            .watchDisplays(onDisconnect = { engine.onExternalDisplayRemoved() }, onChange = { engine.onDockChanged() })
+        Shizuku.addBinderReceivedListenerSticky(binderListener)
+    }
+
+    /** Started again whenever a setting changes, so the new values are applied at once. */
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        engine.applySettings()
+        engine.onDockChanged()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        running = false
+        unregisterReceiver(receiver)
+        displays?.let { l -> getSystemService(DisplayManager::class.java).unregisterDisplayListener(l) }
+        Shizuku.removeBinderReceivedListener(binderListener)
+        engine.shutdown()
+        super.onDestroy()
+    }
+
+    private fun report(error: String) {
+        Store.of(this).lastError = error
+        getSystemService(NotificationManager::class.java).notify(1, notification(error.ifEmpty { "Active" }))
+    }
+
+    private fun notification(text: String): Notification {
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("BetterSuspend")
+            .setContentText(text)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .build()
+    }
+
+    companion object {
+        private const val CHANNEL = "status"
+        const val ACTION_PERIODIC = "io.github.acrylicus.bettersuspend.PERIODIC_SYNC"
+        @Volatile var running = false
+            private set
+
+        fun start(c: Context) = c.startForegroundService(Intent(c, SuspendService::class.java))
+        fun stop(c: Context) = c.stopService(Intent(c, SuspendService::class.java))
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val cfg = Store.of(context).config.value
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED && cfg.enabled && cfg.startAtBoot) SuspendService.start(context)
+    }
+}
+
+/** The periodic-sync alarm, forwarded to the running service. */
+class AlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        context.sendBroadcast(Intent(SuspendService.ACTION_PERIODIC).setPackage(context.packageName))
+    }
+}

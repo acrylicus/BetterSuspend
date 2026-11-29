@@ -1,0 +1,192 @@
+package io.github.acrylicus.bettersuspend.ui
+
+import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.acrylicus.bettersuspend.BuildConfig
+import io.github.acrylicus.bettersuspend.data.Config
+import io.github.acrylicus.bettersuspend.data.Ledger
+import io.github.acrylicus.bettersuspend.data.Log
+import io.github.acrylicus.bettersuspend.data.Session
+import io.github.acrylicus.bettersuspend.data.Sessions
+import io.github.acrylicus.bettersuspend.data.Store
+import io.github.acrylicus.bettersuspend.doze.DozeGate
+import io.github.acrylicus.bettersuspend.lid.Lid
+import io.github.acrylicus.bettersuspend.root.PService
+import io.github.acrylicus.bettersuspend.root.ShizukuBackend
+import io.github.acrylicus.bettersuspend.service.SuspendService
+import io.github.acrylicus.bettersuspend.sleep.Env
+import io.github.acrylicus.bettersuspend.sleep.JamesDsp
+import io.github.acrylicus.bettersuspend.update.Updater
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class Status(
+    val loaded: Boolean = false,
+    val root: String? = null,            // backend label, null = none
+    val shizukuRunning: Boolean = false,
+    val gate: DozeGate.Status? = null,
+    val service: Boolean = false,
+    val error: String = "",
+    val externalDisplay: Boolean = false,
+    val chargeSeparation: Boolean? = null,
+)
+
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data object UpToDate : UpdateState
+    data class Available(val r: Updater.Release) : UpdateState
+    data class Downloading(val r: Updater.Release, val progress: Float) : UpdateState
+    data class Failed(val message: String) : UpdateState
+}
+
+class Model(app: Application) : AndroidViewModel(app) {
+    private val c = app
+    val store = Store.of(app)
+    val config: StateFlow<Config> = store.config
+
+    private val _status = MutableStateFlow(Status())
+    val status: StateFlow<Status> = _status
+    private val _sessions = MutableStateFlow(Sessions.all(store))
+    val sessions: StateFlow<List<Session>> = _sessions
+    private val _log = MutableStateFlow(Log.all(store))
+    val log: StateFlow<List<Log.Entry>> = _log
+    private val _update = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val update: StateFlow<UpdateState> = _update
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message
+
+    init {
+        if (config.value.checkUpdates) checkUpdate(quiet = true)
+    }
+
+    fun consumeMessage() { _message.value = null }
+
+    /** Reads everything the screens show; called every few seconds while the app is in front. */
+    suspend fun refresh() = withContext(Dispatchers.IO) {
+        val cfg = config.value
+        val gate = DozeGate(cfg)
+        val st = gate.status()
+        val lid = Lid(c) { gate.sh(it) }
+        _status.value = Status(
+            loaded = true,
+            root = gate.backend?.label,
+            shizukuRunning = ShizukuBackend.running(),
+            gate = st,
+            service = SuspendService.running,
+            error = store.lastError,
+            externalDisplay = lid.externalDisplay(),
+            chargeSeparation = if (gate.backend != null) lid.chargeSeparation() else null,
+        )
+        _sessions.value = Sessions.all(store)
+        _log.value = Log.all(store)
+    }
+
+    fun set(key: String, value: Any) {
+        store.set(key, value)
+        if (config.value.enabled) SuspendService.start(c)
+    }
+
+    fun setApp(id: String, on: Boolean) {
+        store.setApp(id, on)
+        if (on && id == JamesDsp.id) viewModelScope.launch(Dispatchers.IO) {
+            val gate = DozeGate(config.value)
+            JamesDsp.prepare(Env(c) { gate.sh(it) })
+        }
+        if (config.value.enabled) SuspendService.start(c)
+    }
+
+    fun setEnabled(on: Boolean) = viewModelScope.launch(Dispatchers.IO) {
+        _busy.value = true
+        val gate = DozeGate(config.value)
+        if (on) {
+            val st = gate.status()
+            if (st == null) {
+                store.lastError = "No root access. Allow the AYN root service, or start Shizuku and grant access."
+            } else {
+                // Switching on records this firmware as the one the settings were applied on.
+                store.build = st.build
+                val out = gate.enable()
+                store.lastError = if (out.ok) "" else "Could not switch on, Doze is off: ${out.text}"
+                if (out.ok) {
+                    store.set("enabled", true)
+                    SuspendService.start(c)
+                    Log.add(store, "Switched on")
+                }
+            }
+        } else {
+            store.set("enabled", false)
+            SuspendService.stop(c)
+            Lid(c) { gate.sh(it) }.stopPowerWatcher()
+            val out = gate.revert()
+            store.lastError = if (out.ok) "" else "Revert incomplete: ${out.text}"
+            Log.add(store, "Switched off: back to stock")
+        }
+        refresh()
+        _busy.value = false
+    }
+
+    fun revertToStock() = setEnabled(false)
+
+    fun clearSessions() { Sessions.clear(store); _sessions.value = emptyList() }
+    fun clearLog() { Log.clear(store); _log.value = emptyList() }
+
+    fun copyDiagnostics() = viewModelScope.launch(Dispatchers.IO) {
+        val text = diagnostics()
+        withContext(Dispatchers.Main) {
+            c.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("BetterSuspend diagnostics", text))
+            _message.value = "Diagnostics copied"
+        }
+    }
+
+    private fun diagnostics(): String = buildString {
+        val fmt = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
+        val s = _status.value
+        appendLine("BetterSuspend ${BuildConfig.VERSION_NAME} on ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
+        appendLine("Enabled: ${config.value.enabled}; switched on with firmware: ${store.build}; service running: ${s.service}")
+        appendLine("Root: ${s.root ?: "none"} (AYN service: ${PService.ready()}, Shizuku running: ${s.shizukuRunning})")
+        appendLine("Status: ${s.gate}")
+        appendLine("Settings: ${config.value}")
+        appendLine("Pending restores: ${Ledger.get(store)}")
+        appendLine("Last problem: ${store.lastError.ifEmpty { "none" }}")
+        appendLine()
+        appendLine("Sleep sessions:")
+        Sessions.all(store).take(30).forEach {
+            appendLine("  ${fmt.format(Date(it.start))} ${"%.1f".format(it.hours)} h ${"%.0f".format(it.usedMah)} mAh " +
+                (it.pctPerHour?.let { r -> "%.2f %%/h".format(r) } ?: if (it.charged) "charged" else "-") +
+                (it.deepSleepPct?.let { d -> " deep $d%" } ?: ""))
+        }
+        appendLine()
+        appendLine("Activity:")
+        Log.all(store).take(60).forEach { appendLine("  ${fmt.format(Date(it.time))}  ${it.text}") }
+    }
+
+    // ---- updates
+    fun checkUpdate(quiet: Boolean = false) = viewModelScope.launch(Dispatchers.IO) {
+        _update.value = UpdateState.Checking
+        _update.value = runCatching { Updater.latest() }.fold(
+            onSuccess = { if (Updater.newer(it)) UpdateState.Available(it) else UpdateState.UpToDate },
+            onFailure = { if (quiet) UpdateState.Idle else UpdateState.Failed("Couldn't reach GitHub") }
+        )
+    }
+
+    fun installUpdate(r: Updater.Release) = viewModelScope.launch(Dispatchers.IO) {
+        runCatching {
+            val apk = Updater.download(c, r) { _update.value = UpdateState.Downloading(r, it) }
+            Updater.install(c, apk)
+            _update.value = UpdateState.Available(r)
+        }.onFailure { _update.value = UpdateState.Failed(it.message ?: "Update failed") }
+    }
+}
