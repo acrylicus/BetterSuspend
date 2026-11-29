@@ -12,7 +12,7 @@ Lets an AYN Thor sleep properly with the lid closed, without Android killing the
 
 ## Install
 
-1. Download **BetterSuspend-1.0.2.apk** from [Releases](https://github.com/acrylicus/BetterSuspend/releases/latest) and install it.
+1. Download **BetterSuspend-1.0.3.apk** from [Releases](https://github.com/acrylicus/BetterSuspend/releases/latest) and install it.
 2. Open it, tick **I understand…**, then pick **Use recommended settings** (or set it up yourself).
 3. Leave your game on the top screen and close the lid.
 

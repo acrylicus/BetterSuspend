@@ -3,6 +3,8 @@ package io.github.acrylicus.bettersuspend.root
 import android.content.pm.PackageManager
 import android.os.IBinder
 import android.os.Parcel
+import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 import rikka.shizuku.Shizuku
 
 data class Out(val code: Int, val text: String) {
@@ -19,7 +21,8 @@ interface Backend {
 /**
  * AYN's own root service, the one behind Thor Settings > Run script as Root. Nothing to install
  * and it is there straight after boot. Call format taken from AYN's settings app:
- * transaction 0, [command, wait] in, the command's output as a byte array out.
+ * transaction 0, [command, wait] in, the command's output (on some firmware only its first line)
+ * as a byte array out.
  */
 object PService : Backend {
     override val label = "AYN root service"
@@ -62,20 +65,49 @@ object PService : Backend {
     /** For diagnostics: how many services an app may list (none under enforcing SELinux). */
     fun visibleServices(): String = services()?.let { "${it.size}, PServerBinder ${if ("PServerBinder" in it) "listed" else "not listed"}" } ?: "none"
 
-    override fun run(cmd: String): Out {
+    /** The app's private folder for command scripts and their output (set by the Application). */
+    @Volatile var workDir: File? = null
+    private val seq = AtomicLong()
+    private val lock = Any()
+
+    /**
+     * On many Thors the service returns only the FIRST line of a command's output and silently
+     * drops commands longer than about 300 characters (on others it returns everything). So the
+     * command goes into a script file in the app's own folder, its output into a file next to it,
+     * and the service only runs `sh <script>` and hands back one line: the exit status. One
+     * command at a time: overlapping calls have been seen to come back empty.
+     */
+    override fun run(cmd: String): Out = synchronized(lock) { runLocked(cmd) }
+
+    private fun runLocked(cmd: String): Out {
         val b = binder() ?: return Out(-1, "AYN root service not found")
+        val dir = workDir ?: return Out(-1, "No folder for root commands")
+        val n = seq.incrementAndGet()
+        val script = File(dir, "c$n.sh")
+        val out = File(dir, "c$n.out")
+        return try {
+            // the newline before "}" lets a command end in "&"
+            script.writeText("{ $cmd\n} >${out.path} 2>&1\nr=\$?\nchmod 644 ${out.path}\necho __rc=\$r\n")
+            script.setReadable(true, false)
+            val reply = transact(b, "sh ${script.path}") ?: return Out(-1, "no reply")
+            val rc = reply.substringAfter("__rc=", "").lineSequence().firstOrNull()?.trim()?.toIntOrNull()
+                ?: return Out(-1, reply.trim().ifEmpty { "no output" })
+            Out(rc, runCatching { out.readText() }.getOrDefault("").trim())
+        } catch (e: Throwable) {
+            Out(-1, e.toString())
+        } finally {
+            script.delete()
+            out.delete()
+        }
+    }
+
+    private fun transact(b: IBinder, command: String): String? {
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         return try {
-            // The service returns output only, so the exit status rides along on the last line. The
-    // newline (not "; }") lets a command end in "&".
-            data.writeStringArray(arrayOf("{ $cmd\n} 2>&1; echo __rc=\$?", "true"))
-            b.transact(0, data, reply, 0)
-            val text = reply.createByteArray()?.let { String(it) } ?: return Out(-1, "no reply")
-            val rc = text.substringAfterLast("__rc=", "").trim().toIntOrNull() ?: return Out(-1, text.trim())
-            Out(rc, text.substringBeforeLast("__rc=").trim())
-        } catch (e: Throwable) {
-            Out(-1, e.toString())
+            data.writeStringArray(arrayOf(command, "true"))
+            if (!b.transact(0, data, reply, 0)) return null
+            reply.createByteArray()?.let { String(it) }
         } finally {
             data.recycle()
             reply.recycle()
