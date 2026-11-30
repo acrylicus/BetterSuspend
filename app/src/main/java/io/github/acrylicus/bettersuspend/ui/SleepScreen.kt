@@ -54,7 +54,7 @@ fun SleepScreen(model: Model) {
                     subtitle = "Your game stays open with either. Deep saves the most battery. Light saves less and lets apps check in every few minutes.")
                 RowDivider()
                 SwitchRow("Back to sleep after movement", cfg.reforce, { model.set("reforce", it) }, Icons.Outlined.DirectionsWalk,
-                    "Carrying the Thor wakes Android from deep sleep; this puts it straight back.", enabled = cfg.forceDoze && cfg.useDeep)
+                    "A backup: if Android leaves deep sleep on its own while the Thor sleeps (movement can do that), this puts it straight back. It never wakes the Thor or turns the screen on.", enabled = cfg.forceDoze && cfg.useDeep)
             }
         }
         item {
