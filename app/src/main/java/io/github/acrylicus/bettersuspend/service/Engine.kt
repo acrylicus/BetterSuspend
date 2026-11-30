@@ -25,6 +25,9 @@ import io.github.acrylicus.bettersuspend.doze.DozeGate
 import io.github.acrylicus.bettersuspend.lid.Lid
 import io.github.acrylicus.bettersuspend.root.Out
 import io.github.acrylicus.bettersuspend.sleep.AdbWifiAction
+import io.github.acrylicus.bettersuspend.sleep.AlarmWakes
+import io.github.acrylicus.bettersuspend.sleep.GmsAction
+import io.github.acrylicus.bettersuspend.sleep.ScanAction
 import io.github.acrylicus.bettersuspend.sleep.AllowAction
 import io.github.acrylicus.bettersuspend.sleep.AppCloser
 import io.github.acrylicus.bettersuspend.sleep.Wakeups
@@ -81,6 +84,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     private var reforces = 0
     private val sessionActions = mutableListOf<String>()  // what this sleep switched off, for Stats
     private var wakeBefore: Wakeups.Snapshot? = null       // kernel wake-up counts at sleep start
+    private var alarmsBefore: Map<String, Int>? = null     // per-app alarm wake-ups at sleep start
     private var shuttingDown = false
     // the current screen-on period (playtime), recorded for the Stats timeline
     private var awakeStart = 0L
@@ -106,9 +110,9 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
      * busy). Wireless debugging is noted before Wi-Fi goes off and put back after Wi-Fi is back.
      */
     fun actions(cfg: Config): List<SleepAction> =
-        Apps.all.filter { it.id in cfg.apps } + listOf(BatterySaverAction, BluetoothAction, AdbWifiAction, WifiAction)
+        Apps.all.filter { it.id in cfg.apps } + listOf(BatterySaverAction, BluetoothAction, ScanAction, GmsAction, AdbWifiAction, WifiAction)
 
-    private val everyAction: List<SleepAction> = Apps.all + listOf(BatterySaverAction, BluetoothAction, AdbWifiAction, WifiAction)
+    private val everyAction: List<SleepAction> = Apps.all + listOf(BatterySaverAction, BluetoothAction, ScanAction, GmsAction, AdbWifiAction, WifiAction)
 
     /** The action a Ledger entry belongs to, including per-app ones ("allow:<package>"). */
     private fun actionFor(id: String): SleepAction? =
@@ -205,6 +209,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             reforces = 0
             sessionActions.clear()
             wakeBefore = Wakeups.snapshot(env())
+            alarmsBefore = AlarmWakes.snapshot(env())
         }
         forced = false
         pending?.cancel(false)
@@ -606,10 +611,11 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             s.wakes?.let { w -> "woke ${w}×" + if (s.wakeReasons.isEmpty()) "" else ": ${s.wakeReasons.joinToString()}" },
             s.blocked?.takeIf { it > 0 }?.let { b -> "sleep blocked ${b}×" },
         ).joinToString("  ·  ")
+        val long = text + if (s.appWakes.isEmpty()) "" else "\nWoken by: ${s.appWakes.joinToString()}"
         val open = PendingIntent.getActivity(c, 3, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         nm.notify(SUMMARY_ID, Notification.Builder(c, SUMMARY_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setStyle(Notification.BigTextStyle().bigText(long))
             .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).build())
     }
 
@@ -632,7 +638,8 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         else usedMah / (sleepCharge / 1000.0 * 100 / sleepLevel) * 100 / hours
         val wakes = Wakeups.since(wakeBefore, Wakeups.snapshot(env()))
         val session = Session(start, start + realDelta, usedMah, rate, deep, wasCharged, reforces, sessionActions.toList(),
-            wakes?.wakes, wakes?.reasons ?: emptyList(), wakes?.blocked)
+            wakes?.wakes, wakes?.reasons ?: emptyList(), wakes?.blocked,
+            appWakes = AlarmWakes.since(c, alarmsBefore, AlarmWakes.snapshot(env())))
         Sessions.add(store, session)
         val shortOk = BuildConfig.DEBUG && store.prefs.getBoolean("debug_summary_short", false)
         if (cfg().wakeSummary && (hours >= 10.0 / 60 || shortOk)) postSummary(session, sleepLevel - bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))

@@ -420,6 +420,7 @@ fun SessionDetail(s: Session) {
                     s.blocked?.takeIf { it > 0 }?.let { "sleep blocked $it×" },
                 ).joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = dim)
             }
+            if (s.appWakes.isNotEmpty()) Text("Woken by: ${s.appWakes.joinToString()}", style = MaterialTheme.typography.bodyMedium, color = dim)
             if (s.actions.isNotEmpty()) Text("While asleep: ${s.actions.joinToString()}", style = MaterialTheme.typography.bodyMedium, color = dim)
         }
     }

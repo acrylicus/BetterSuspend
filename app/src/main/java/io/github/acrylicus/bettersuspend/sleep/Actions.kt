@@ -135,6 +135,58 @@ object BatterySaverAction : SleepAction {
     }
 }
 
+/**
+ * Location and background scanning. Android keeps scanning for Wi-Fi networks and Bluetooth
+ * devices for location even with both switched off ("scanning always available"), and apps keep
+ * asking for location; all three are switched off while asleep and put back as they were.
+ */
+object ScanAction : SleepAction {
+    override val id = "scan"
+    override val label = "Location and scanning"
+    override val asleep = "location and scanning off"
+    override fun wanted(cfg: Config) = cfg.sleepScan
+    private fun wifiScan(env: Env) = env.sh("settings get global wifi_scan_always_enabled").text.trim() == "1"
+    private fun bleScan(env: Env) = env.sh("settings get global ble_scan_always_enabled").text.trim() == "1"
+    private fun location(env: Env) = env.sh("cmd location is-location-enabled").text.trim().startsWith("true")
+    override fun sleep(env: Env): String? {
+        var changed = ""
+        if (wifiScan(env) && env.sh("settings put global wifi_scan_always_enabled 0").ok) changed += "w"
+        if (bleScan(env) && env.sh("settings put global ble_scan_always_enabled 0").ok) changed += "b"
+        if (location(env) && env.sh("cmd location set-location-enabled false").ok) changed += "l"
+        return changed.ifEmpty { null }
+    }
+    override fun wake(env: Env, before: String): Boolean {
+        if ('w' in before) env.sh("settings put global wifi_scan_always_enabled 1")
+        if ('b' in before) env.sh("settings put global ble_scan_always_enabled 1")
+        if ('l' in before) env.sh("cmd location set-location-enabled true")
+        return ('w' !in before || wifiScan(env)) && ('b' !in before || bleScan(env)) && ('l' !in before || location(env))
+    }
+}
+
+/**
+ * Google Play services is on Doze's built-in (system) allow list, so it keeps pushing, syncing and
+ * locating through deep sleep: usually Android's busiest background waker. While asleep it is
+ * taken off that list (notifications then arrive on wake) and put back on wake. Only for this
+ * boot either way; the allow list only matters during Doze, so nothing changes while awake.
+ */
+object GmsAction : SleepAction {
+    override val id = "gms"
+    override val label = "Google Play services"
+    override val asleep = "Play services held"
+    private const val P = "com.google.android.gms"
+    override fun wanted(cfg: Config) = cfg.holdGms
+    private fun listed(env: Env) = env.sh("dumpsys deviceidle whitelist").text.lineSequence().any { it.startsWith("system,$P,") }
+    override fun sleep(env: Env): String? {
+        if (!listed(env)) return null
+        env.sh("dumpsys deviceidle sys-whitelist -$P >/dev/null")
+        return if (!listed(env)) "listed" else null
+    }
+    override fun wake(env: Env, before: String): Boolean {
+        if (!listed(env)) env.sh("dumpsys deviceidle sys-whitelist +$P >/dev/null")
+        return listed(env)
+    }
+}
+
 object Conditions {
     /** Why the while-asleep actions should not run now, or null if they may. */
     fun blocked(cfg: Config, c: Context): String? {

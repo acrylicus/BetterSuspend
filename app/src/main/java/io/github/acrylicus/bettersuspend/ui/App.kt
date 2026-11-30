@@ -220,7 +220,7 @@ private fun SetupChoice(onRecommended: () -> Unit, onConfigure: () -> Unit) {
                     primary = false, onClick = onConfigure
                 )
                 Text(
-                    "Recommended turns on deep sleep (your game stays open), turns Wi-Fi and Bluetooth off and Battery Saver on " +
+                    "Recommended turns on deep sleep (your game stays open), turns Wi-Fi, Bluetooth, location and scanning off and Battery Saver on " +
                         "while it sleeps, sends it back to sleep if it wakes under a closed lid, and pauses supported apps. " +
                         "Everything is put back when it wakes. You can change any of it later.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant

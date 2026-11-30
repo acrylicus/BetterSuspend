@@ -129,3 +129,28 @@ object Wakeups {
         }
     }
 }
+
+/**
+ * Which apps woke it: Android's alarm statistics count, per app, the alarms that woke the device
+ * ("u0a68:com.google.android.gms +3s520ms running, 120 wakeups:"). Read at sleep and wake and
+ * subtracted, so the timers in [Wakeups] get names.
+ */
+object AlarmWakes {
+    private val HEAD = Regex("""^\s*(?:u\d+a\d+|u\d+s\d+|\d+):(\S+) \+\S+ running, (\d+) wakeups:""")
+
+    fun snapshot(env: Env): Map<String, Int>? {
+        val out = env.sh("dumpsys alarm | grep -E ' running, [0-9]+ wakeups:'")
+        if (out.text.isBlank()) return null
+        val m = HashMap<String, Int>()
+        out.text.lineSequence().mapNotNull { HEAD.find(it) }.forEach { m.merge(it.groupValues[1], it.groupValues[2].toInt(), Int::plus) }
+        return m
+    }
+
+    /** The top apps by alarm wake-ups since [before], as "Google Play services 18". */
+    fun since(c: Context, before: Map<String, Int>?, after: Map<String, Int>?): List<String> {
+        if (before == null || after == null) return emptyList()
+        return after.mapNotNull { (pkg, n) -> (n - (before[pkg] ?: 0)).takeIf { it > 0 }?.let { pkg to it } }
+            .sortedByDescending { it.second }.take(3)
+            .map { (pkg, n) -> "${if (pkg == "android") "Android system" else InstalledApps.label(c, pkg)} $n" }
+    }
+}

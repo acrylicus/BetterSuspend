@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Snooze
+import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material.icons.outlined.BatterySaver
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -70,7 +74,11 @@ fun HomeScreen(model: Model, go: (Tab) -> Unit) {
                         if (cfg.sleepWifi) add("Wi-Fi off" to Icons.Outlined.Wifi)
                         if (cfg.sleepBluetooth) add("Bluetooth off" to Icons.Outlined.Bluetooth)
                         if (cfg.sleepSaver) add("Battery Saver" to Icons.Outlined.BatterySaver)
+                        if (cfg.sleepScan) add("Location off" to Icons.Outlined.LocationOff)
+                        if (cfg.holdGms) add("Play services held" to Icons.Outlined.Snooze)
                         if (cfg.apps.isNotEmpty()) add("${cfg.apps.size} app${if (cfg.apps.size > 1) "s" else ""} paused" to Icons.Outlined.Apps)
+                        if (cfg.closeApps.isNotEmpty()) add("${cfg.closeApps.size} closed" to Icons.Outlined.Block)
+                        if (cfg.allowApps.isNotEmpty()) add("${cfg.allowApps.size} kept running" to Icons.Outlined.NotificationsActive)
                     }
                     Text(
                         if (on.isEmpty()) "Only deep sleep. Wi-Fi, Bluetooth and apps are left as they are."

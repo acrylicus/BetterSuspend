@@ -12,6 +12,8 @@ import androidx.compose.material.icons.outlined.Battery3Bar
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.DirectionsWalk
+import androidx.compose.material.icons.outlined.LocationOff
+import androidx.compose.material.icons.outlined.Snooze
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Wifi
@@ -62,6 +64,12 @@ fun SleepScreen(model: Model) {
                 RowDivider()
                 SwitchRow("Turn off Bluetooth", cfg.sleepBluetooth, { model.set("sleep_bt", it) }, Icons.Outlined.Bluetooth,
                     "Controllers and headphones disconnect while it sleeps.")
+                RowDivider()
+                SwitchRow("Turn off location and scanning", cfg.sleepScan, { model.set("sleep_scan", it) }, Icons.Outlined.LocationOff,
+                    "Apps' location requests, and the Wi-Fi and Bluetooth scanning Android keeps doing even with them off.")
+                RowDivider()
+                SwitchRow("Hold Google Play services until wake", cfg.holdGms, { model.set("sleep_gms", it) }, Icons.Outlined.Snooze,
+                    "Usually the busiest background waker. Its notifications and syncs arrive when it wakes instead.")
                 RowDivider()
                 SwitchRow("Turn on Battery Saver", cfg.sleepSaver, { model.set("sleep_saver", it) }, Icons.Outlined.BatterySaver,
                     "Its dark theme stays off: switching themes restarts open apps, including your game.")

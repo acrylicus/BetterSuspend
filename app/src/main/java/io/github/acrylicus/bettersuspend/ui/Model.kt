@@ -166,7 +166,7 @@ class Model(app: Application) : AndroidViewModel(app) {
             .putBoolean("force_doze", true).putInt("grace_s", 10).putString("depth", "deep").putBoolean("reforce", true)
             .putBoolean("block_recompile", true).putString("idle_hours", "24").putBoolean("fw_guard", true)
             .putBoolean("start_at_boot", true)
-            .putBoolean("sleep_wifi", true).putBoolean("sleep_bt", true).putBoolean("sleep_saver", true)
+            .putBoolean("sleep_wifi", true).putBoolean("sleep_bt", true).putBoolean("sleep_saver", true).putBoolean("sleep_scan", true)
             .putBoolean("cond_skip_charging", false).putInt("cond_battery_below", 0)
             .putBoolean("cond_saver_only", false).putBoolean("cond_schedule", false)
             .putBoolean("lid_false_wake", true)

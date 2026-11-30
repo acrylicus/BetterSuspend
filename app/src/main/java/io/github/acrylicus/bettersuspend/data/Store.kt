@@ -29,6 +29,8 @@ data class Config(
     val sleepWifi: Boolean = false,
     val sleepBluetooth: Boolean = false,
     val sleepSaver: Boolean = false,
+    val sleepScan: Boolean = false,      // location and Wi-Fi/Bluetooth scanning off
+    val holdGms: Boolean = false,        // Google Play services off Doze's built-in allow list
     // conditions for the while-asleep actions
     val skipCharging: Boolean = false,
     val batteryBelow: Int = 0,          // 0 = any level
@@ -59,7 +61,7 @@ data class Config(
 ) {
     // Deep Doze without the recompile block is the combination that kills suspended games.
     val useDeep get() = deep && blockRecompile
-    val sleepActionsOn get() = sleepWifi || sleepBluetooth || sleepSaver || apps.isNotEmpty() || closeApps.isNotEmpty()
+    val sleepActionsOn get() = sleepWifi || sleepBluetooth || sleepSaver || sleepScan || holdGms || apps.isNotEmpty() || closeApps.isNotEmpty()
 }
 
 class Store private constructor(private val c: Context) {
@@ -90,6 +92,8 @@ class Store private constructor(private val c: Context) {
             sleepWifi = getBoolean("sleep_wifi", false),
             sleepBluetooth = getBoolean("sleep_bt", false),
             sleepSaver = getBoolean("sleep_saver", false),
+            sleepScan = getBoolean("sleep_scan", false),
+            holdGms = getBoolean("sleep_gms", false),
             skipCharging = getBoolean("cond_skip_charging", false),
             batteryBelow = getInt("cond_battery_below", 0),
             onlyWithSaver = getBoolean("cond_saver_only", false),
@@ -159,13 +163,14 @@ data class Session(
     val blocked: Int? = null,                // suspend attempts something blocked
     val blockedReasons: List<String> = emptyList(),
     val awake: Boolean = false,              // a screen-on period, not a sleep
+    val appWakes: List<String> = emptyList(),  // apps whose alarms woke it, "Google Play services 18"
 ) {
     val hours get() = (end - start) / 3_600_000.0
     fun json() = JSONObject().put("s", start).put("e", end).put("mah", usedMah)
         .put("r", pctPerHour ?: JSONObject.NULL).put("d", deepSleepPct ?: JSONObject.NULL)
         .put("c", charged).put("f", reforces).put("a", JSONArray(actions))
         .put("w", wakes ?: JSONObject.NULL).put("wr", JSONArray(wakeReasons))
-        .put("b", blocked ?: JSONObject.NULL).put("br", JSONArray(blockedReasons)).put("k", awake)
+        .put("b", blocked ?: JSONObject.NULL).put("br", JSONArray(blockedReasons)).put("k", awake).put("aw", JSONArray(appWakes))
 
     companion object {
         fun from(o: JSONObject) = Session(
@@ -179,6 +184,7 @@ data class Session(
             if (o.has("b") && !o.isNull("b")) o.getInt("b") else null,
             o.optJSONArray("br")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
             o.optBoolean("k"),
+            o.optJSONArray("aw")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
         )
     }
 }
