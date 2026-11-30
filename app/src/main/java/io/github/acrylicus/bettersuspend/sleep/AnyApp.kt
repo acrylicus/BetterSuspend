@@ -96,7 +96,7 @@ object Wakeups {
             val c = l.split('|').map { it.trim() }
             if (c.size < 10 || c[3] != "Kernel") continue
             val n = c[9].toIntOrNull() ?: continue
-            sources.merge(c[1], n, Int::plus)  // names repeat ([timerfd]): add them up
+            sources.merge(c[1].ifEmpty { "unnamed" }, n, Int::plus)  // names repeat ([timerfd]): add them up; one has none
         }
         return Snapshot(resumes, failed, sources)
     }
