@@ -12,7 +12,7 @@ Lets an AYN Thor sleep properly with the lid closed, without Android killing the
 
 ## Install
 
-1. Download **BetterSuspend-1.0.4.apk** from [Releases](https://github.com/acrylicus/BetterSuspend/releases/latest) and install it.
+1. Download **BetterSuspend-1.0.5.apk** from [Releases](https://github.com/acrylicus/BetterSuspend/releases/latest) and install it.
 2. Open it, tick **I understand…**, then pick **Use recommended settings** (or set it up yourself).
 3. Leave your game on the top screen and close the lid.
 
@@ -28,11 +28,11 @@ A few seconds after the screen turns off, it puts the Thor into deep Doze (AYN s
 
 On top of that, all optional:
 
-- **While asleep:** Wi-Fi and Bluetooth off, Battery Saver on. Only what it changed is put back on wake.
+- **While asleep:** Wi-Fi, Bluetooth, location and background scanning off, Battery Saver on, and optionally Google Play services held until wake. Only what it changed is put back on wake.
 - **Lid and dock:** straight back to sleep if a button wakes it under a closed lid; sleep when the monitor is unplugged with the lid closed; Power puts a docked Thor to sleep; Charging Separation off while the lid is closed.
 - **Apps:** pick any installed app to keep running while asleep (notifications, downloads) or to close when it sleeps. Also pauses Syncthing-Fork, BasicSync, RAOfflineProxy, Tailscale, RootlessJamesDSP and Key Mapper, with optional syncs.
 - **Stats:** a timeline of sleep and screen-on time, coloured by how fast the battery went, from one day to three months.
-- **After each sleep:** a summary notification with time asleep, battery used and what woke it.
+- **After each sleep:** a summary notification with time asleep, battery used, what woke it and which apps' alarms did.
 - **Safety:** power off at 3, 5 or 10 % while asleep, instead of running down to empty.
 - **Updates:** checks GitHub for new releases.
 
