@@ -59,7 +59,7 @@ fun HomeScreen(model: Model, go: (Tab) -> Unit) {
                 val tile = Modifier.weight(1f)
                 if (last != null) StatTile("Last sleep", hours(last.hours), tile, note = "%.2f %% an hour".format(last.pctPerHour))
                 if (avg != null) StatTile("Average drain", "%.2f %%/h".format(avg), tile, note = "lid closed")
-                if (avg != null && avg > 0) StatTile("Full-charge standby", "≈ " + hours(100 / avg), tile, note = "at that rate")
+                if (avg != null && avg > 0) StatTile("Full-charge standby", hours(100 / avg), tile, note = "at that rate")
             }
         }
 

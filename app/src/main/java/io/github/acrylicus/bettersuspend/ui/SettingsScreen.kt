@@ -102,6 +102,7 @@ fun SettingsScreen(model: Model, requestShizuku: () -> Unit) {
                         }
                         is UpdateState.Available -> Column {
                             Text("Version ${u.r.version} is available", style = MaterialTheme.typography.bodyLarge)
+                            u.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
                             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Button(onClick = { model.installUpdate(u.r) }) { Text("Download and install") }
                                 TextButton(onClick = { model.showWhatsNew() }, modifier = Modifier.padding(start = 8.dp)) { Text("What's new") }

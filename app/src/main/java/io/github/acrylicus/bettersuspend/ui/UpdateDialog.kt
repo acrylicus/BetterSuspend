@@ -42,6 +42,7 @@ fun UpdateDialog(state: UpdateState, onUpdate: (Updater.Release) -> Unit, onLate
         is UpdateState.Downloading -> Triple(state.r, state.since, state.progress)
         else -> return
     }
+    val error = (state as? UpdateState.Available)?.error
     Dialog(onDismissRequest = onLater, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(24.dp)) {
@@ -49,13 +50,15 @@ fun UpdateDialog(state: UpdateState, onUpdate: (Updater.Release) -> Unit, onLate
                 Text("Update available", style = MaterialTheme.typography.headlineSmall)
                 Text("${BuildConfig.VERSION_NAME} → ${target.version}", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Notes take what's left once the title and buttons fit (the Thor's screens are short and wide).
+                Column(Modifier.weight(1f, fill = false).heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     since.forEachIndexed { i, r ->
                         if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Text("What's new in ${r.version}", style = MaterialTheme.typography.titleSmall)
                         Text(notes(Updater.whatsNew(r.notes)), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
+                if (error != null) Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 if (progress != null) {
                     Text("Downloading…", style = MaterialTheme.typography.bodyMedium)
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
@@ -65,7 +68,7 @@ fun UpdateDialog(state: UpdateState, onUpdate: (Updater.Release) -> Unit, onLate
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = onLater) { Text("Later") }
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = { onUpdate(target) }, enabled = progress == null) { Text("Update") }
+                    Button(onClick = { onUpdate(target) }, enabled = progress == null) { Text(if (error != null) "Try again" else "Update") }
                 }
             }
         }

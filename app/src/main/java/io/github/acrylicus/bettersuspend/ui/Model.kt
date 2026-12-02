@@ -51,8 +51,9 @@ sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
     data object UpToDate : UpdateState
-    /** [r] is the newest installable release; [since] every release newer than this one, newest first. */
-    data class Available(val r: Updater.Release, val since: List<Updater.Release>) : UpdateState
+    /** [r] is the newest installable release; [since] every release newer than this one, newest first;
+     *  [error] why the last try to install it failed, shown where the user pressed Update. */
+    data class Available(val r: Updater.Release, val since: List<Updater.Release>, val error: String? = null) : UpdateState
     data class Downloading(val r: Updater.Release, val since: List<Updater.Release>, val progress: Float) : UpdateState
     data class Failed(val message: String) : UpdateState
 }
@@ -270,7 +271,7 @@ class Model(app: Application) : AndroidViewModel(app) {
             val apk = Updater.download(c, r) { _update.value = UpdateState.Downloading(r, since, it) }
             Updater.install(c, apk)  // Android's installer takes over and asks to confirm
             _update.value = UpdateState.Available(r, since)
-        }.onFailure { _update.value = UpdateState.Failed(it.message ?: "Update failed") }
+        }.onFailure { _update.value = UpdateState.Available(r, since, it.message ?: "The update failed.") }
     }
 
     private fun prop(name: String): String =
