@@ -2,6 +2,7 @@ package io.github.acrylicus.bettersuspend.ui
 
 import android.app.ActivityManager
 import android.app.Application
+import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
@@ -81,9 +82,21 @@ class Model(app: Application) : AndroidViewModel(app) {
      * Installed (and so kept up to date) by Obtainium: it already announces new releases, so the
      * app doesn't prompt on top of it. Both install the same signed APKs, so either can update.
      */
+    /**
+     * Whether Obtainium looks after updates. Remembered once seen, because an update installed from
+     * inside the app makes Android list BetterSuspend as the installer from then on; forgotten if
+     * Obtainium is uninstalled.
+     */
     val viaObtainium: Boolean = runCatching {
-        val src = c.packageManager.getInstallSourceInfo(c.packageName)
-        listOfNotNull(src.installingPackageName, src.initiatingPackageName).any { it.startsWith("dev.imranr.obtainium") }
+        val pm = c.packageManager
+        fun obtainium(p: String?) = p?.startsWith("dev.imranr.obtainium") == true
+        val src = pm.getInstallSourceInfo(c.packageName)
+        val now = obtainium(src.installingPackageName) || obtainium(src.initiatingPackageName)
+        val present = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .any { obtainium(it.activityInfo.packageName) }
+        val managed = now || (present && store.prefs.getBoolean("via_obtainium", false))
+        if (managed != store.prefs.getBoolean("via_obtainium", false)) store.set("via_obtainium", managed)
+        managed
     }.getOrDefault(false)
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
@@ -253,7 +266,8 @@ class Model(app: Application) : AndroidViewModel(app) {
                 val target = list.firstOrNull { it.apkUrl != null }
                 if (target == null) UpdateState.UpToDate else {
                     val skipped = store.prefs.getString("update_skip", "") == target.version
-                    if (!quiet || (!viaObtainium && !skipped)) _prompt.value = true
+                    val snoozed = System.currentTimeMillis() < store.prefs.getString("update_later", "0")!!.toLong()
+                    if (!quiet || (!viaObtainium && !skipped && !snoozed)) _prompt.value = true
                     UpdateState.Available(target, list)
                 }
             },
@@ -262,7 +276,10 @@ class Model(app: Application) : AndroidViewModel(app) {
     }
 
     fun showWhatsNew() { _prompt.value = true }
-    fun updateLater() { _prompt.value = false }
+    /** Not now: asked again on an open a day from now, or whenever Settings › What's new is pressed. */
+    fun updateLater() {
+        store.set("update_later", (System.currentTimeMillis() + 24 * 3600_000L).toString()); _prompt.value = false
+    }
     fun skipUpdate(version: String) { store.set("update_skip", version); _prompt.value = false }
 
     fun installUpdate(r: Updater.Release) = viewModelScope.launch(Dispatchers.IO) {
