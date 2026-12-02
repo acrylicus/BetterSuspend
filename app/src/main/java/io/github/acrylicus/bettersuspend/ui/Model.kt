@@ -266,7 +266,7 @@ class Model(app: Application) : AndroidViewModel(app) {
                 val target = list.firstOrNull { it.apkUrl != null }
                 if (target == null) UpdateState.UpToDate else {
                     val skipped = store.prefs.getString("update_skip", "") == target.version
-                    val snoozed = System.currentTimeMillis() < store.prefs.getString("update_later", "0")!!.toLong()
+                    val snoozed = System.currentTimeMillis() < (store.prefs.getString("update_later", null)?.toLongOrNull() ?: 0L)
                     if (!quiet || (!viaObtainium && !skipped && !snoozed)) _prompt.value = true
                     UpdateState.Available(target, list)
                 }
