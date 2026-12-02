@@ -51,8 +51,9 @@ sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
     data object UpToDate : UpdateState
-    data class Available(val r: Updater.Release) : UpdateState
-    data class Downloading(val r: Updater.Release, val progress: Float) : UpdateState
+    /** [r] is the newest installable release; [since] every release newer than this one, newest first. */
+    data class Available(val r: Updater.Release, val since: List<Updater.Release>) : UpdateState
+    data class Downloading(val r: Updater.Release, val since: List<Updater.Release>, val progress: Float) : UpdateState
     data class Failed(val message: String) : UpdateState
 }
 
@@ -71,6 +72,18 @@ class Model(app: Application) : AndroidViewModel(app) {
     val log: StateFlow<List<Log.Entry>> = _log
     private val _update = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val update: StateFlow<UpdateState> = _update
+    private val _prompt = MutableStateFlow(false)
+    /** Whether the "update available" dialog with the release notes is showing. */
+    val prompt: StateFlow<Boolean> = _prompt
+
+    /**
+     * Installed (and so kept up to date) by Obtainium: it already announces new releases, so the
+     * app doesn't prompt on top of it. Both install the same signed APKs, so either can update.
+     */
+    val viaObtainium: Boolean = runCatching {
+        val src = c.packageManager.getInstallSourceInfo(c.packageName)
+        listOfNotNull(src.installingPackageName, src.initiatingPackageName).any { it.startsWith("dev.imranr.obtainium") }
+    }.getOrDefault(false)
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
     private val _message = MutableStateFlow<String?>(null)
@@ -228,19 +241,35 @@ class Model(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- updates
+    /**
+     * [quiet]: the check when the app opens. It prompts (dialog with release notes) unless Obtainium
+     * installed the app or the user skipped this version; a check from Settings always shows it.
+     */
     fun checkUpdate(quiet: Boolean = false) = viewModelScope.launch(Dispatchers.IO) {
         _update.value = UpdateState.Checking
-        _update.value = runCatching { Updater.latest() }.fold(
-            onSuccess = { if (Updater.newer(it)) UpdateState.Available(it) else UpdateState.UpToDate },
+        _update.value = runCatching { Updater.since() }.fold(
+            onSuccess = { list ->
+                val target = list.firstOrNull { it.apkUrl != null }
+                if (target == null) UpdateState.UpToDate else {
+                    val skipped = store.prefs.getString("update_skip", "") == target.version
+                    if (!quiet || (!viaObtainium && !skipped)) _prompt.value = true
+                    UpdateState.Available(target, list)
+                }
+            },
             onFailure = { if (quiet) UpdateState.Idle else UpdateState.Failed("Couldn't reach GitHub") }
         )
     }
 
+    fun showWhatsNew() { _prompt.value = true }
+    fun updateLater() { _prompt.value = false }
+    fun skipUpdate(version: String) { store.set("update_skip", version); _prompt.value = false }
+
     fun installUpdate(r: Updater.Release) = viewModelScope.launch(Dispatchers.IO) {
+        val since = (update.value as? UpdateState.Available)?.since ?: listOf(r)
         runCatching {
-            val apk = Updater.download(c, r) { _update.value = UpdateState.Downloading(r, it) }
-            Updater.install(c, apk)
-            _update.value = UpdateState.Available(r)
+            val apk = Updater.download(c, r) { _update.value = UpdateState.Downloading(r, since, it) }
+            Updater.install(c, apk)  // Android's installer takes over and asks to confirm
+            _update.value = UpdateState.Available(r, since)
         }.onFailure { _update.value = UpdateState.Failed(it.message ?: "Update failed") }
     }
 

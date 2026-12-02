@@ -12,7 +12,9 @@ Lets an AYN Thor sleep properly with the lid closed, without Android killing the
 
 ## Install
 
-1. Download **BetterSuspend-1.0.5.apk** from [Releases](https://github.com/acrylicus/BetterSuspend/releases/latest) and install it.
+1. Download the APK from the [latest release](https://github.com/acrylicus/BetterSuspend/releases/latest) and install it, or add BetterSuspend to [Obtainium](https://github.com/ImranR98/Obtainium):
+
+   [<img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="48">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/acrylicus/BetterSuspend)
 2. Open it, tick **I understand…**, then pick **Use recommended settings** (or set it up yourself).
 3. Leave your game on the top screen and close the lid.
 
@@ -20,7 +22,9 @@ No rooting needed: it uses the Thor's built-in root service (the one behind Sett
 
 Switch it off in the app before uninstalling; that puts everything back to stock.
 
-**BetterSuspend-0.3.0.apk** is the previous version: just the sleep fix, none of the extras. To go back to it from 1.0, uninstall first.
+**Updates:** when there's a new version, the app shows what's new and offers to install it. If you installed it with Obtainium, Obtainium tells you instead. Either way it's the same signed APK, so you can switch between the two.
+
+**The previous version**, [0.3.0](https://github.com/acrylicus/BetterSuspend/releases/tag/v0.3.0), is just the sleep fix with none of the extras. To go back to it from 1.0, uninstall first.
 
 ## What it does
 

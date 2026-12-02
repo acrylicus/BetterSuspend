@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -87,7 +88,9 @@ fun SettingsScreen(model: Model, requestShizuku: () -> Unit) {
         }
         item {
             Section("Updates") {
-                SwitchRow("Check for updates when opened", cfg.checkUpdates, { model.set("check_updates", it) }, Icons.Outlined.SystemUpdate)
+                SwitchRow("Check for updates when opened", cfg.checkUpdates, { model.set("check_updates", it) }, Icons.Outlined.SystemUpdate,
+                    if (model.viaObtainium) "Installed with Obtainium, which tells you about new versions; BetterSuspend won't prompt as well."
+                    else "Shows what's new and offers to update when there's a new version.")
                 RowDivider()
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     when (val u = update) {
@@ -99,7 +102,10 @@ fun SettingsScreen(model: Model, requestShizuku: () -> Unit) {
                         }
                         is UpdateState.Available -> Column {
                             Text("Version ${u.r.version} is available", style = MaterialTheme.typography.bodyLarge)
-                            Button(onClick = { model.installUpdate(u.r) }, modifier = Modifier.padding(top = 8.dp)) { Text("Download and install") }
+                            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Button(onClick = { model.installUpdate(u.r) }) { Text("Download and install") }
+                                TextButton(onClick = { model.showWhatsNew() }, modifier = Modifier.padding(start = 8.dp)) { Text("What's new") }
+                            }
                         }
                         is UpdateState.Downloading -> Column {
                             Text("Downloading ${u.r.version}…", style = MaterialTheme.typography.bodyMedium)

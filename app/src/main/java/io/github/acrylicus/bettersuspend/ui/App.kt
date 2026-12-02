@@ -81,6 +81,9 @@ fun App(model: Model, requestShizuku: () -> Unit) {
         return
     }
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    val update by model.update.collectAsState()
+    val prompt by model.prompt.collectAsState()
+    if (cfg.setupDone && prompt) UpdateDialog(update, onUpdate = { model.installUpdate(it) }, onLater = { model.updateLater() }, onSkip = { model.skipUpdate(it) })
     if (!cfg.setupDone) SetupChoice(
         onRecommended = { model.useRecommended(); tab = Tab.Home },
         onConfigure = { model.configureMyself(); tab = Tab.Sleep },

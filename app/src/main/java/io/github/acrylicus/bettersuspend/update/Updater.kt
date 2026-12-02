@@ -8,6 +8,7 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.widget.Toast
 import io.github.acrylicus.bettersuspend.BuildConfig
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -20,22 +21,40 @@ import java.security.MessageDigest
  * Installing goes through Android's own installer, which asks the user to confirm.
  */
 object Updater {
-    private const val API = "https://api.github.com/repos/acrylicus/BetterSuspend/releases/latest"
+    private const val LIST = "https://api.github.com/repos/acrylicus/BetterSuspend/releases?per_page=30"
 
-    data class Release(val version: String, val notes: String, val apkUrl: String, val apkName: String, val sha256: String?)
+    /** One release; [apkUrl] is null when it has no APK named for it (notes only). */
+    data class Release(val version: String, val notes: String, val apkUrl: String?, val apkName: String?, val sha256: String?, val date: String)
 
-    fun latest(): Release {
-        val o = JSONObject(get(API))
-        val assets = o.getJSONArray("assets")
+    private fun parse(o: JSONObject): Release? {
+        if (o.optBoolean("draft") || o.optBoolean("prerelease")) return null
         val tag = o.getString("tag_name").removePrefix("v")
-        val apks = (0 until assets.length()).map { assets.getJSONObject(it) }.filter { it.getString("name").endsWith(".apk") }
-        // a release can also carry an older APK: take the one named for this release
-        val apk = apks.firstOrNull { it.getString("name").contains(tag) } ?: apks.first()
+        val assets = o.optJSONArray("assets") ?: JSONArray()
+        // only the APK named for this release (older ones carried the 0.3.0 APK too)
+        val apk = (0 until assets.length()).map { assets.getJSONObject(it) }
+            .firstOrNull { it.getString("name").endsWith(".apk") && it.getString("name").contains(tag) }
         val notes = o.optString("body")
-        val sha = apk.optString("digest").removePrefix("sha256:").takeIf { it.length == 64 }
+        val sha = apk?.optString("digest")?.removePrefix("sha256:")?.takeIf { it.length == 64 }
             ?: Regex("""SHA-256:\s*`?([0-9a-fA-F]{64})""").find(notes)?.groupValues?.get(1)
-        return Release(tag, notes, apk.getString("browser_download_url"), apk.getString("name"), sha)
+        return Release(tag, notes, apk?.getString("browser_download_url"), apk?.getString("name"), sha, o.optString("published_at").take(10))
     }
+
+    /** Every release newer than [current], newest first: what an update would bring. */
+    fun since(current: String = BuildConfig.VERSION_NAME): List<Release> {
+        val a = JSONArray(get(LIST))
+        return (0 until a.length()).mapNotNull { parse(a.getJSONObject(it)) }
+            .filter { compare(it.version, current) > 0 }
+            .sortedWith { x, y -> compare(y.version, x.version) }
+    }
+
+    /** The newest installable release, or null. */
+    fun latest(): Release? = since("0").firstOrNull { it.apkUrl != null }
+
+    /** Release notes without the download boilerplate at the end (which APK, checksums). */
+    fun whatsNew(notes: String): String = notes.lines().takeWhile { l ->
+        val t = l.trim()
+        !(t.startsWith("**Which APK") || t.startsWith("SHA-256") || t.startsWith("Install over your current version"))
+    }.joinToString("\n").trim()
 
     fun newer(r: Release) = compare(r.version, BuildConfig.VERSION_NAME) > 0
 
@@ -51,9 +70,10 @@ object Updater {
 
     /** Downloads and checks the APK; throws with a readable reason if anything doesn't match. */
     fun download(c: Context, r: Release, progress: (Float) -> Unit): File {
+        val url = r.apkUrl ?: error("This release has no APK to install.")
         val sha = r.sha256 ?: error("The release has no checksum, so it can't be verified.")
         val f = File(c.cacheDir, "update.apk")
-        val conn = (URL(r.apkUrl).openConnection() as HttpURLConnection).apply {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true; connectTimeout = 15_000; readTimeout = 30_000
         }
         val total = conn.contentLengthLong
