@@ -1,5 +1,6 @@
 package io.github.acrylicus.bettersuspend.doze
 
+import io.github.acrylicus.bettersuspend.sleep.AynClean
 import io.github.acrylicus.bettersuspend.data.Config
 import io.github.acrylicus.bettersuspend.root.Backend
 import io.github.acrylicus.bettersuspend.root.Out
@@ -52,7 +53,11 @@ class DozeGate(private val cfg: Config) {
     data class Status(
         val bgDexopt: String, val cutoff: String, val idleTo: String, val build: String,
         val lightEnabled: Boolean, val deepEnabled: Boolean, val forced: Boolean, val state: String,
-        val protected: Boolean, val lidClosed: Boolean?
+        val protected: Boolean, val lidClosed: Boolean?,
+        // AYN's "Clean process when standby" (see AynClean): on, delay in minutes, whether it may
+        // close the app in front, and whether BetterSuspend is on its ignore list
+        val standbyClean: Boolean = false, val standbyCleanDelay: Int? = null,
+        val standbyCleanForeground: Boolean = false, val standbyCleanProtected: Boolean = false,
     ) {
         val recompileBlocked get() = bgDexopt == "speed" && cutoff == "0"
     }
@@ -62,6 +67,8 @@ class DozeGate(private val cfg: Config) {
             "echo bg=\$(getprop pm.dexopt.bg-dexopt); echo cut=\$(getprop dalvik.vm.dexopt.thermal-cutoff); " +
             "echo idle=\$(device_config get device_idle idle_to); echo build=\$(getprop ro.build.display.id); " +
             "echo keep=\$(settings get system $KEEP_LIST); " +
+            "echo clean=\$(settings get system ${AynClean.ON}); echo cdelay=\$(settings get system ${AynClean.DELAY}); " +
+            "echo cfg=\$(settings get system ${AynClean.FOREGROUND}); echo ckeep=\$(settings get system ${AynClean.IGNORED}); " +
             "dumpsys window displays | grep -o 'mLidState=LID_[A-Z]*'; " +
             "dumpsys deviceidle | grep -E 'mLightEnabled|mDeepEnabled|mForceIdle|mState='"
         )
@@ -74,7 +81,9 @@ class DozeGate(private val cfg: Config) {
             forced = t.contains("mForceIdle=true"),
             state = Regex("mState=(\\w+)").find(t)?.groupValues?.get(1).orEmpty(),
             protected = kv("keep").split(',').contains(PKG),
-            lidClosed = when { t.contains("LID_CLOSED") -> true; t.contains("LID_OPEN") -> false; else -> null }
+            lidClosed = when { t.contains("LID_CLOSED") -> true; t.contains("LID_OPEN") -> false; else -> null },
+            standbyClean = kv("clean") == "1", standbyCleanDelay = kv("cdelay").toIntOrNull(),
+            standbyCleanForeground = kv("cfg") == "1", standbyCleanProtected = PKG in AynClean.parseList(kv("ckeep")),
         )
     }
 
@@ -115,13 +124,16 @@ class DozeGate(private val cfg: Config) {
         private const val DOZE_OFF = "dumpsys deviceidle unforce; dumpsys deviceidle disable all"
         const val PKG = "io.github.acrylicus.bettersuspend"
         private const val KEEP_LIST = "app_whiteList"
-        private const val PROTECT = "k=\$(settings get system $KEEP_LIST); case \",\$k,\" in *,$PKG,*) ;; " +
-            "*) if [ -z \"\$k\" ] || [ \"\$k\" = null ]; then settings put system $KEEP_LIST $PKG; " +
-            "else settings put system $KEEP_LIST \"\$k,$PKG\"; fi ;; esac; " +
-            "dumpsys deviceidle whitelist +$PKG >/dev/null"
-        private const val UNPROTECT = "k=\$(echo \",\$(settings get system $KEEP_LIST),\" | sed 's/,$PKG,/,/g; s/^,//; s/,\$//'); " +
-            "if [ -z \"\$k\" ] || [ \"\$k\" = null ]; then settings delete system $KEEP_LIST; " +
-            "else settings put system $KEEP_LIST \"\$k\"; fi; dumpsys deviceidle whitelist -$PKG >/dev/null"
+        /** Adds BetterSuspend to a comma-separated list in Settings.System, once. */
+        private fun addTo(list: String) = "k=\$(settings get system $list); case \",\$k,\" in *,$PKG,*) ;; " +
+            "*) if [ -z \"\$k\" ] || [ \"\$k\" = null ]; then settings put system $list $PKG; " +
+            "else settings put system $list \"\$k,$PKG\"; fi ;; esac"
+        private fun removeFrom(list: String) = "k=\$(echo \",\$(settings get system $list),\" | sed 's/,$PKG,/,/g; s/^,//; s/,\$//'); " +
+            "if [ -z \"\$k\" ] || [ \"\$k\" = null ]; then settings delete system $list; " +
+            "else settings put system $list \"\$k\"; fi"
+        // Game Assistant's keep list, AYN's standby clean-up ignore list, and Android's battery allow list
+        private val PROTECT = "${addTo(KEEP_LIST)}; ${addTo(AynClean.IGNORED)}; dumpsys deviceidle whitelist +$PKG >/dev/null"
+        private val UNPROTECT = "${removeFrom(KEEP_LIST)}; ${removeFrom(AynClean.IGNORED)}; dumpsys deviceidle whitelist -$PKG >/dev/null"
 
         /** Firmware builds the fixes have actually been tested on. */
         val TESTED_BUILDS = setOf("Thor_V1.0.0.377_20260206_165408_user")

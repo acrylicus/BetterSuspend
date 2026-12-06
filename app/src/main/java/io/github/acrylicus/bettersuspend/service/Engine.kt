@@ -38,6 +38,10 @@ import io.github.acrylicus.bettersuspend.sleep.Conditions
 import io.github.acrylicus.bettersuspend.sleep.Env
 import io.github.acrylicus.bettersuspend.sleep.SleepAction
 import io.github.acrylicus.bettersuspend.sleep.WifiAction
+import io.github.acrylicus.bettersuspend.sleep.CleanGuardAction
+import io.github.acrylicus.bettersuspend.sleep.ExitReasons
+import io.github.acrylicus.bettersuspend.sleep.InstalledApps
+import io.github.acrylicus.bettersuspend.sleep.OnScreen
 import io.github.acrylicus.bettersuspend.sleep.settle
 import io.github.acrylicus.bettersuspend.ui.MainActivity
 import java.util.concurrent.Executors
@@ -85,6 +89,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     private val sessionActions = mutableListOf<String>()  // what this sleep switched off, for Stats
     private var wakeBefore: Wakeups.Snapshot? = null       // kernel wake-up counts at sleep start
     private var alarmsBefore: Map<String, Int>? = null     // per-app alarm wake-ups at sleep start
+    private var onScreen: List<String> = emptyList()       // apps on the screens when the sleep started
     private var shuttingDown = false
     // the current screen-on period (playtime), recorded for the Stats timeline
     private var awakeStart = 0L
@@ -116,7 +121,9 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
 
     /** The action a Ledger entry belongs to, including per-app ones ("allow:<package>"). */
     private fun actionFor(id: String): SleepAction? =
-        if (id.startsWith(AllowAction.PREFIX)) AllowAction(id.removePrefix(AllowAction.PREFIX)) else everyAction.firstOrNull { it.id == id }
+        if (id.startsWith(AllowAction.PREFIX)) AllowAction(id.removePrefix(AllowAction.PREFIX))
+        else if (id == CleanGuardAction.ID) CleanGuardAction(emptyList())
+        else everyAction.firstOrNull { it.id == id }
 
     fun post(block: () -> Unit) { worker.execute { runCatching(block).onFailure { log("Error: $it") } } }
 
@@ -199,6 +206,9 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         continuing = sleepStart != 0L
         if (!continuing) endAwake()
         if (!continuing) {
+            // first, while the screens' apps are still known: AYN's standby clean-up may run soon
+            onScreen = runCatching { OnScreen.apps(env()) }.getOrDefault(emptyList()).filter { it != DozeGate.PKG }
+            guardStandbyClean(cfg)
             sleepStart = System.currentTimeMillis()
             sleepUptime = SystemClock.uptimeMillis()
             sleepRealtime = SystemClock.elapsedRealtime()
@@ -251,7 +261,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
 
     private fun runSleepActions(cfg: Config) {
         val done = runActions(actions(cfg)).toMutableList()
-        val closed = runCatching { AppCloser.close(env(), cfg) }.getOrDefault(emptyList())
+        val closed = runCatching { AppCloser.close(env(), cfg, onScreen) }.getOrDefault(emptyList())
         if (closed.isNotEmpty()) done += "closed ${closed.joinToString()}"
         if (done.isNotEmpty()) log("Asleep: ${done.joinToString()}")
         done.forEach { if (it !in sessionActions) sessionActions += it }
@@ -270,6 +280,28 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             if (a.asleep.isNotEmpty()) done += a.asleep
         }
         return done
+    }
+
+    /**
+     * Keeps the apps on screen and the apps kept running off AYN's standby clean-up for this sleep
+     * (only if that clean-up is on; see AynClean). Taken back off on wake through the Ledger.
+     */
+    private fun guardStandbyClean(cfg: Config) {
+        if (CleanGuardAction.ID in Ledger.get(store)) return  // still in place from an earlier sleep
+        val keep = (onScreen + cfg.allowApps.sorted()).filter { it != DozeGate.PKG }.distinct()
+        val added = runCatching { CleanGuardAction(keep).sleep(env()) }.getOrNull() ?: return
+        Ledger.put(store, CleanGuardAction.ID, added)
+        log("Kept ${added.split(',').joinToString { InstalledApps.label(c, it) }} out of AYN's standby clean-up")
+    }
+
+    /** The apps that were on screen and closed during the sleep, with why: "Skate 3: it crashed". */
+    private fun closedWhileAsleep(start: Long): List<String> {
+        val env = env()
+        val closed = onScreen.mapNotNull { pkg ->
+            runCatching { ExitReasons.since(env, pkg, start) }.getOrNull()?.let { "${InstalledApps.label(c, pkg)}: $it" }
+        }
+        if (closed.isNotEmpty()) log("Closed while asleep: ${closed.joinToString("; ")}")
+        return closed
     }
 
     // ---------------------------------------------------------------- screen on
@@ -301,7 +333,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         needUnforce = true
         restoreTries = 0
         restoreAll("wake")
-        if (start > 0) logSession(start)
+        if (start > 0) logSession(start, closedWhileAsleep(start))
         startAwake()
         // only after a real sleep, and once (a wake during enterSleep calls this twice)
         if (start > 0 && cfg.syncAfter && cfg.apps.isNotEmpty()) afterWakeSync = syncWorker.submit {
@@ -611,10 +643,11 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             s.wakes?.let { w -> "woke ${w}×" + if (s.wakeReasons.isEmpty()) "" else ": ${s.wakeReasons.joinToString()}" },
             s.blocked?.takeIf { it > 0 }?.let { b -> "sleep blocked ${b}×" },
         ).joinToString("  ·  ")
-        val long = text + if (s.appWakes.isEmpty()) "" else "\nWoken by: ${s.appWakes.joinToString()}"
+        val closed = if (s.closed.isEmpty()) "" else "Closed while asleep: ${s.closed.joinToString("; ")}\n"
+        val long = closed + text + if (s.appWakes.isEmpty()) "" else "\nWoken by: ${s.appWakes.joinToString()}"
         val open = PendingIntent.getActivity(c, 3, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         nm.notify(SUMMARY_ID, Notification.Builder(c, SUMMARY_CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(text)
+            .setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(if (s.closed.isEmpty()) text else closed.trim())
             .setStyle(Notification.BigTextStyle().bigText(long))
             .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).build())
     }
@@ -625,7 +658,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     }
 
     // ---------------------------------------------------------------- stats
-    private fun logSession(start: Long) {
+    private fun logSession(start: Long, closed: List<String> = emptyList()) {
         val realDelta = SystemClock.elapsedRealtime() - sleepRealtime
         val hours = realDelta / 3_600_000.0  // elapsed time, so a clock change can't skew the rate
         if (hours < 1.0 / 60) return
@@ -639,7 +672,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         val wakes = Wakeups.since(wakeBefore, Wakeups.snapshot(env()))
         val session = Session(start, start + realDelta, usedMah, rate, deep, wasCharged, reforces, sessionActions.toList(),
             wakes?.wakes, wakes?.reasons ?: emptyList(), wakes?.blocked,
-            appWakes = AlarmWakes.since(c, alarmsBefore, AlarmWakes.snapshot(env())))
+            appWakes = AlarmWakes.since(c, alarmsBefore, AlarmWakes.snapshot(env())), closed = closed)
         Sessions.add(store, session)
         val shortOk = BuildConfig.DEBUG && store.prefs.getBoolean("debug_summary_short", false)
         if (cfg().wakeSummary && (hours >= 10.0 / 60 || shortOk)) postSummary(session, sleepLevel - bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))

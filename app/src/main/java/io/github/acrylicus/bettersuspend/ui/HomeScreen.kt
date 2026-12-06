@@ -152,6 +152,10 @@ private fun warnings(cfg: Config, st: Status): List<Pair<String, Boolean>> = bui
     if (!cfg.enabled) return@buildList
     if (cfg.enabled && !st.service && st.loaded) add("The background service isn't running. It restarts when you open BetterSuspend; if this stays, switch it off and on." to true)
     if (g != null && !g.protected) add("Not yet on Game Assistant's keep list, so its app cleaning could stop BetterSuspend." to false)
+    if (g != null && g.standbyClean) add(
+        "AYN's \"Clean process when standby\" is on. While the Thor sleeps, BetterSuspend keeps your game and the apps you keep running out of it" +
+            (if (g.standbyCleanProtected) "." else ", but isn't on its ignore list itself yet, so it could be stopped mid-sleep.") to !g.standbyCleanProtected
+    )
     if (cfg.deep && !cfg.blockRecompile) add("The recompile block is off, so only light sleep is used: deep sleep would close your game." to false)
     if (cfg.idleHours == 0 && cfg.useDeep) add("With Stock catch-up, Android's wake-ups have closed suspended games in testing." to false)
 }

@@ -61,12 +61,13 @@ object InstalledApps {
  * (the suspended game, on either display) is never closed.
  */
 object AppCloser {
-    fun close(env: Env, cfg: Config): List<String> {
+    /** [atSleep]: the apps on screen when the screen went off, also never closed. */
+    fun close(env: Env, cfg: Config, atSleep: List<String> = emptyList()): List<String> {
         if (cfg.closeApps.isEmpty()) return emptyList()
-        val onScreen = env.sh("dumpsys activity activities | grep -E 'ResumedActivity|mFocusedApp'").text
+        val onScreen = OnScreen.apps(env) + atSleep
         val closed = mutableListOf<String>()
         for (pkg in cfg.closeApps.sorted()) {
-            if (onScreen.contains("$pkg/")) continue
+            if (pkg in onScreen) continue
             if (env.sh("pidof $pkg >/dev/null || dumpsys activity services $pkg | grep -q ServiceRecord").ok
                 && env.sh("am force-stop $pkg").ok) closed += InstalledApps.label(env.context, pkg)
         }
