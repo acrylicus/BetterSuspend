@@ -51,4 +51,33 @@ ACTIVITY MANAGER PROCESS EXIT INFO (dumpsys activity exit-info)
         assertEquals(emptyList<String>(), AynClean.parseList("null"))
         assertEquals(listOf("a.b", "c.d"), AynClean.parseList(" a.b, c.d ,\n"))
     }
+
+    // Captured on an AYN Thor (firmware 377): reasons spelled with underscores or spaces
+    private val thor = """
+ACTIVITY MANAGER PROCESS EXIT INFO (dumpsys activity exit-info)
+Last Timestamp of Persistence Into Persistent Storage: 2026-12-06 19:28:29.326
+  package: io.github.acrylicus.bettersuspend
+    Historical Process Exit for uid=10156
+        ApplicationExitInfo #0:
+          timestamp=2026-12-05 22:47:27.723 pid=18897 realUid=10156 packageUid=10156 definingUid=10156 user=0
+          process=io.github.acrylicus.bettersuspend reason=3 (LOW_MEMORY) subreason=0 (UNKNOWN) status=0
+          importance=125 pss=84MB rss=149MB description=null state=empty trace=null
+        ApplicationExitInfo #3:
+          timestamp=2026-12-02 16:14:07.436 pid=12002 realUid=10156 packageUid=10156 definingUid=10156 user=0
+          process=io.github.acrylicus.bettersuspend reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0
+          importance=100 pss=0.00 rss=0.00 description=stop io.github.acrylicus.bettersuspend due to installPackageLI state=empty trace=null
+        ApplicationExitInfo #4:
+          timestamp=2026-12-02 16:13:58.118 pid=10611 realUid=10156 packageUid=10156 definingUid=10156 user=0
+          process=io.github.acrylicus.bettersuspend reason=2 (SIGNALED) subreason=0 (UNKNOWN) status=9
+          importance=100 pss=165MB rss=258MB description=null state=empty trace=null
+""".trimIndent()
+
+    @Test fun thorFormat() {
+        val e = ExitReasons.parse(thor)
+        assertEquals(3, e.size)
+        assertEquals("", e[0].description)
+        assertEquals("Android's low-memory killer closed it", ExitReasons.describe(e[0]) { null })
+        assertEquals("it was updated", ExitReasons.describe(e[1]) { null })
+        assertEquals("it was killed (signal 9)", ExitReasons.describe(e[2]) { null })
+    }
 }

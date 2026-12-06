@@ -101,25 +101,33 @@ object ExitReasons {
     }
 
     /** [who] turns a pid into its process name, to name what force-stopped the app. */
-    fun describe(e: Exit, who: (String) -> String?): String = when {
-        e.reason.startsWith("USER REQUESTED") || e.reason.startsWith("USER STOPPED") -> {
+    fun describe(e: Exit, who: (String) -> String?): String = describe(e.reason.replace('_', ' '), e, who)
+
+    // Firmwares spell the reasons "LOW_MEMORY" or "LOW MEMORY"; [r] has spaces.
+    private fun describe(r: String, e: Exit, who: (String) -> String?): String = when {
+        r.startsWith("USER REQUESTED") || r.startsWith("USER STOPPED") -> {
             val pid = Regex("""from pid (\d+)""").find(e.description)?.groupValues?.get(1)
             when (val by = pid?.let(who)) {
-                null -> if (e.description.contains("remove task")) "it was swiped away" else "it was force-stopped"
+                null -> when {
+                    e.description.contains("remove task") -> "it was swiped away"
+                    e.description.contains("installPackage") -> "it was updated"
+                    else -> "it was force-stopped"
+                }
                 "com.odin.settings" -> "AYN's \"Clean process when standby\" force-stopped it"
                 "com.odin.gameassistant" -> "AYN Game Assistant's app cleaning force-stopped it"
                 "io.github.acrylicus.bettersuspend" -> "BetterSuspend closed it (Close while asleep)"
                 else -> "$by force-stopped it"
             }
         }
-        e.reason.startsWith("LOW MEMORY") -> "Android's low-memory killer closed it"
-        e.reason.startsWith("APP CRASH") -> "it crashed"
-        e.reason.startsWith("ANR") -> "it stopped responding"
-        e.reason.startsWith("EXCESSIVE") -> "Android closed it for using too much power in the background"
-        e.reason.startsWith("FREEZER") -> "Android's app freezer closed it"
-        e.reason.startsWith("EXIT SELF") -> "it closed itself"
-        e.reason.startsWith("SIGNALED") -> "it was killed (signal ${e.status})"
-        e.reason.startsWith("PACKAGE") -> "it was updated or changed"
-        else -> listOf(e.reason.lowercase(), e.description).filter { it.isNotBlank() }.joinToString(": ").ifEmpty { "unknown reason" }
+        r.startsWith("LOW MEMORY") -> "Android's low-memory killer closed it"
+        r.startsWith("APP CRASH") -> "it crashed"
+        r.startsWith("ANR") -> "it stopped responding"
+        r.startsWith("EXCESSIVE") -> "Android closed it for using too much power in the background"
+        r.startsWith("FREEZER") -> "Android's app freezer closed it"
+        r.startsWith("EXIT SELF") -> "it closed itself"
+        r.startsWith("SIGNALED") -> "it was killed (signal ${e.status})"
+        r.startsWith("PACKAGE") -> "it was updated or changed"
+        r.startsWith("OTHER KILLS BY SYSTEM") -> "Android closed it" + if (e.subreason.isNotBlank() && e.subreason != "UNKNOWN") " (${e.subreason.lowercase()})" else ""
+        else -> listOf(r.lowercase(), e.description).filter { it.isNotBlank() }.joinToString(": ").ifEmpty { "unknown reason" }
     }
 }
