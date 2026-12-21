@@ -166,8 +166,10 @@ object ScanAction : SleepAction {
 /**
  * Google Play services is on Doze's built-in (system) allow list, so it keeps pushing, syncing and
  * locating through deep sleep: usually Android's busiest background waker. While asleep it is
- * taken off that list (notifications then arrive on wake) and put back on wake. Only for this
- * boot either way; the allow list only matters during Doze, so nothing changes while awake.
+ * taken off that list (notifications then arrive on wake) and put back on wake. The allow list
+ * only matters during Doze, so nothing changes while awake. Android keeps the change across a
+ * reboot (it saves the list to deviceidle.xml about 5 s after each change), so powering off must
+ * wait for that save after putting it back.
  */
 object GmsAction : SleepAction {
     override val id = "gms"

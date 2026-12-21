@@ -706,7 +706,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     private fun checkBattery(): Boolean {
         if (lowBattery() == null) return false
         if (lowBatteryCheck?.isDone == false) return true
-        batteryLock.acquire(60_000L)
+        batteryLock.acquire(120_000L)  // the wait, putting everything back and the save below
         lowBatteryCheck = later(LOW_BATTERY_CONFIRM_S) {
             try { powerOffIfStillLow() } finally { if (batteryLock.isHeld) batteryLock.release() }
         }
@@ -736,6 +736,9 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         Log.add(store, "Battery at $level% while asleep: putting things back and powering off")
         store.prefs.edit().commit()
         putBackEverything()
+        // Android saves the Doze allow list about 5 s after a change: powering off sooner would
+        // keep Play services off it for good (it happened on 20 Dec 2026)
+        Thread.sleep(SHUTDOWN_SAVE_MS)
         sh("sync; svc power shutdown")
     }
 
@@ -796,6 +799,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         private const val POWER_SETTLE_S = 5L           // a charger going in or out must hold this long
         private const val LOW_BATTERY_CONFIRM_S = 15L   // and so must a low battery, before powering off
         private const val BOOT_GRACE_MS = 5 * 60_000L   // no low-battery power-off this soon after boot
+        private const val SHUTDOWN_SAVE_MS = 7_000L     // see powerOffIfStillLow
         private const val KEPT_FIRST_S = 180L           // CPU-awake time into a sleep before asking what holds it
         private const val KEPT_EVERY_S = 1_200L
         private const val KEPT_AWAKE_PCT = 50           // awake this share of the sleep so far
