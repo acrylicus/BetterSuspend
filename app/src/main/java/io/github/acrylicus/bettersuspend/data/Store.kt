@@ -56,6 +56,8 @@ data class Config(
     // after sleep, safety
     val wakeSummary: Boolean = true,
     val lowBatteryOff: Int = 0,                // power off at this level while asleep; 0 = never
+    val keptAwakeClose: Int = 0,               // close an app that keeps the Thor awake this many minutes; 0 = never
+    val keptAwakeWarn: Boolean = true,         // a notification, with sound, as soon as an app keeps it awake
     // misc
     val checkUpdates: Boolean = true,
 ) {
@@ -114,6 +116,8 @@ class Store private constructor(private val c: Context) {
             closeApps = getStringSet("close_apps", emptySet())!!.toSet(),
             wakeSummary = getBoolean("wake_summary", true),
             lowBatteryOff = getInt("low_battery_off", 0),
+            keptAwakeClose = getInt("kept_awake_close", 0),
+            keptAwakeWarn = getBoolean("kept_awake_warn", true),
             checkUpdates = getBoolean("check_updates", true),
         )
     }
@@ -175,6 +179,14 @@ data class Session(
         .put("b", blocked ?: JSONObject.NULL).put("br", JSONArray(blockedReasons)).put("k", awake).put("aw", JSONArray(appWakes)).put("cl", JSONArray(closed)).put("ka", JSONArray(keptAwake))
 
     companion object {
+        /**
+         * Drain in % of a full battery per hour, or null when it can't be told: charging, under
+         * 10 minutes, or no reading. The battery's size comes from the charge and level at the start.
+         */
+        fun rate(usedMah: Double, chargeUah: Int, level: Int, hours: Double, charged: Boolean): Double? =
+            if (charged || hours < 10.0 / 60 || level <= 0 || chargeUah <= 0) null
+            else usedMah / (chargeUah / 1000.0 * 100 / level) * 100 / hours
+
         fun from(o: JSONObject) = Session(
             o.getLong("s"), o.getLong("e"), o.optDouble("mah", 0.0),
             if (o.isNull("r")) null else o.getDouble("r"),
@@ -196,8 +208,8 @@ data class Session(
 /** A newest-first list of periods kept in preferences. */
 open class PeriodList(val key: String, private val max: Int) {
     fun all(s: Store): List<Session> {
-        val a = JSONArray(s.prefs.getString(key, "[]"))
-        return List(a.length()) { Session.from(a.getJSONObject(it)) }
+        val a = s.prefs.array(key)
+        return (0 until a.length()).mapNotNull { i -> runCatching { Session.from(a.getJSONObject(i)) }.getOrNull() }
     }
 
     fun add(s: Store, x: Session) {
@@ -254,15 +266,15 @@ object Log {
     data class Entry(val time: Long, val text: String)
 
     fun add(s: Store, text: String) = synchronized(this) {
-        val a = JSONArray(s.prefs.getString(KEY, "[]"))
+        val a = s.prefs.array(KEY)
         val out = JSONArray().put(JSONObject().put("t", System.currentTimeMillis()).put("m", text))
         for (i in 0 until minOf(a.length(), MAX - 1)) out.put(a.get(i))
         s.prefs.edit().putString(KEY, out.toString()).apply()
     }
 
     fun all(s: Store): List<Entry> {
-        val a = JSONArray(s.prefs.getString(KEY, "[]"))
-        return List(a.length()) { a.getJSONObject(it).let { o -> Entry(o.getLong("t"), o.getString("m")) } }
+        val a = s.prefs.array(KEY)
+        return (0 until a.length()).mapNotNull { i -> runCatching { a.getJSONObject(i).let { o -> Entry(o.getLong("t"), o.getString("m")) } }.getOrNull() }
     }
 
     fun clear(s: Store) = s.prefs.edit().remove(KEY).apply()
@@ -276,17 +288,22 @@ object Ledger {
     private const val KEY = "ledger"
 
     fun get(s: Store): Map<String, String> {
-        val o = JSONObject(s.prefs.getString(KEY, "{}"))
-        return o.keys().asSequence().associateWith { o.getString(it) }
+        val o = s.prefs.obj(KEY)
+        return o.keys().asSequence().associateWith { o.optString(it) }
     }
 
     fun put(s: Store, id: String, before: String) = synchronized(this) {
-        val o = JSONObject(s.prefs.getString(KEY, "{}")).put(id, before)
+        val o = s.prefs.obj(KEY).put(id, before)
         s.prefs.edit().putString(KEY, o.toString()).commit()
     }
 
     fun remove(s: Store, id: String) = synchronized(this) {
-        val o = JSONObject(s.prefs.getString(KEY, "{}")).apply { remove(id) }
+        val o = s.prefs.obj(KEY).apply { remove(id) }
         s.prefs.edit().putString(KEY, o.toString()).commit()
     }
 }
+
+// Stored lists that can't be read (a half-written file, say) count as empty: the app must still
+// start, and still put back what it can.
+private fun SharedPreferences.array(key: String): JSONArray = runCatching { JSONArray(getString(key, "[]")) }.getOrElse { JSONArray() }
+private fun SharedPreferences.obj(key: String): JSONObject = runCatching { JSONObject(getString(key, "{}")) }.getOrElse { JSONObject() }

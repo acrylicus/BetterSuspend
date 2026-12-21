@@ -19,6 +19,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- launchers, which are never closed for keeping the Thor awake -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
         <package android:name="com.github.catfriend1.syncthingfork" />
         <package android:name="com.github.catfriend1.syncthingandroid" />
         <package android:name="com.nutomic.syncthingandroid" />

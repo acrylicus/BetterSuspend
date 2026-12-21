@@ -13,6 +13,7 @@ import android.hardware.display.DisplayManager
 import android.os.IBinder
 import android.os.PowerManager
 import io.github.acrylicus.bettersuspend.R
+import io.github.acrylicus.bettersuspend.data.Ledger
 import io.github.acrylicus.bettersuspend.data.Store
 import io.github.acrylicus.bettersuspend.doze.DozeGate
 import io.github.acrylicus.bettersuspend.lid.Lid
@@ -56,6 +57,8 @@ class SuspendService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Status", NotificationManager.IMPORTANCE_MIN))
         nm.createNotificationChannel(NotificationChannel(Engine.SUMMARY_CHANNEL, "After each sleep", NotificationManager.IMPORTANCE_LOW))
+        // with a sound: an app keeping the Thor awake drains it for as long as nobody notices
+        nm.createNotificationChannel(NotificationChannel(Engine.ALERT_CHANNEL, "Can't sleep, or draining fast", NotificationManager.IMPORTANCE_DEFAULT))
         startForeground(1, notification("Starting"))
         engine = Engine(this) { report(it) }
         registerReceiver(receiver, IntentFilter().apply {
@@ -76,6 +79,8 @@ class SuspendService : Service() {
 
     /** Started again whenever a setting changes, so the new values are applied at once. */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // started at boot only to put back what an interrupted sleep left changed: stop once that is done
+        engine.onRestored = if (intent?.getBooleanExtra(RESTORE_ONLY, false) == true) ({ stopSelf() }) else null
         engine.applySettings()
         engine.onDockChanged()
         return START_STICKY
@@ -111,43 +116,56 @@ class SuspendService : Service() {
     companion object {
         private const val CHANNEL = "status"
         const val ACTION_PERIODIC = "io.github.acrylicus.bettersuspend.PERIODIC_SYNC"
+        private const val RESTORE_ONLY = "restore_only"
         @Volatile var running = false
             private set
         /** The running service's engine, for the alarm receiver (same process). */
         @Volatile var current: Engine? = null
             private set
 
-        fun start(c: Context) = c.startForegroundService(Intent(c, SuspendService::class.java))
+        fun start(c: Context, restoreOnly: Boolean = false) =
+            c.startForegroundService(Intent(c, SuspendService::class.java).putExtra(RESTORE_ONLY, restoreOnly))
         fun stop(c: Context) = c.stopService(Intent(c, SuspendService::class.java))
     }
 }
 
-/** Starts the service at boot, and again after an update (installing one stops the old process). */
+/**
+ * Starts the service at boot, and again after an update (installing one stops the old process).
+ * With "start at boot" off it is still started when a sleep that ended with the Thor switching
+ * off left things changed (Wi-Fi off, say): just long enough to put them back.
+ */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val cfg = Store.of(context).config.value
-        val boot = intent.action == Intent.ACTION_BOOT_COMPLETED && cfg.startAtBoot
+        val store = Store.of(context)
+        val cfg = store.config.value
+        if (!cfg.enabled) return
+        val boot = intent.action == Intent.ACTION_BOOT_COMPLETED
         val updated = intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
-        if (cfg.enabled && (boot || updated)) SuspendService.start(context)
+        if (updated || (boot && cfg.startAtBoot)) SuspendService.start(context)
+        else if (boot && Ledger.get(store).isNotEmpty()) SuspendService.start(context, restoreOnly = true)
     }
 }
 
 /**
- * The periodic-sync alarm. Handed straight to the engine, which takes a wake lock before this
- * returns (the alarm's own wake lock ends here). If the service isn't running it is started; it
- * then picks the sleep up and schedules the next alarm itself.
+ * The alarms while asleep: the periodic sync, the regular check and the next try at deep sleep.
+ * Handed straight to the engine, which takes a wake lock before this returns (the alarm's own
+ * wake lock ends here). If the service isn't running it is started; it then picks the sleep up
+ * and sets its alarms again itself.
  */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val engine = SuspendService.current
         when {
             engine == null -> if (Store.of(context).config.value.enabled) runCatching { SuspendService.start(context) }
-            intent.action == CHECK_BATTERY -> engine.onBatteryCheck()
+            intent.action == CHECK -> engine.onHealthCheck()
+            intent.action == REFORCE -> engine.onReforceAlarm()
             else -> engine.onPeriodicSync()
         }
     }
 
     companion object {
-        const val CHECK_BATTERY = "io.github.acrylicus.bettersuspend.CHECK_BATTERY"
+        // the name it had when it only checked the battery: an alarm set before an update still arrives
+        const val CHECK = "io.github.acrylicus.bettersuspend.CHECK_BATTERY"
+        const val REFORCE = "io.github.acrylicus.bettersuspend.REFORCE"
     }
 }

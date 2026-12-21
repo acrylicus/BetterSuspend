@@ -22,6 +22,8 @@ import java.security.MessageDigest
  */
 object Updater {
     private const val LIST = "https://api.github.com/repos/acrylicus/BetterSuspend/releases?per_page=30"
+    /** SHA-256 of the certificate the releases are signed with. */
+    private const val RELEASE_CERT = "c539c4778339b3055a6092c2eebc579a398b730fb116495ce83c72079684df8f"
 
     /** One release; [apkUrl] is null when it has no APK named for it (notes only). */
     data class Release(val version: String, val notes: String, val apkUrl: String?, val apkName: String?, val sha256: String?, val date: String)
@@ -68,8 +70,20 @@ object Updater {
         return 0
     }
 
+    /**
+     * Whether this copy was built and signed as a release. A copy built from the source (a
+     * development build) has another key, and Android won't install a release over it: no point
+     * in offering one.
+     */
+    fun official(c: Context): Boolean = runCatching {
+        val signers = c.packageManager.getPackageInfo(c.packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.apkContentsSigners
+        signers?.any { s -> MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) } == RELEASE_CERT } ?: true
+    }.getOrDefault(true)
+
     /** Downloads and checks the APK; throws with a readable reason if anything doesn't match. */
     fun download(c: Context, r: Release, progress: (Float) -> Unit): File {
+        if (!official(c)) error("This copy of BetterSuspend is a development build, so it can't install a published release over itself. " +
+            "Uninstall it and install the release, or keep updating it the way it was installed.")
         val url = r.apkUrl ?: error("This release has no APK to install.")
         val sha = r.sha256 ?: error("The release has no checksum, so it can't be verified.")
         val f = File(c.cacheDir, "update.apk")

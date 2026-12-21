@@ -44,12 +44,13 @@ class CleanGuardAction(private val keep: Collection<String>) : SleepAction {
     override val asleep = ""
     override fun wanted(cfg: Config) = true
 
-    override fun sleep(env: Env): String? {
+    override fun sleep(env: Env, note: (String) -> Unit): String? {
         if (keep.isEmpty()) return null
         if (env.sh("settings get system ${AynClean.ON}").text.trim() != "1") return null
         val cur = AynClean.list(env)
         val add = keep.filter { it !in cur }.distinct()
         if (add.isEmpty()) return null
+        note(add.joinToString(","))
         return if (AynClean.write(env, cur + add)) add.joinToString(",") else null
     }
 

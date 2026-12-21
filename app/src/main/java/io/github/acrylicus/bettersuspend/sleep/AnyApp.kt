@@ -19,8 +19,9 @@ class AllowAction(private val pkg: String) : SleepAction {
     private fun listed(env: Env) = env.sh("dumpsys deviceidle whitelist").text.lineSequence()
         .any { it.split(',').getOrNull(1)?.trim() == pkg }
 
-    override fun sleep(env: Env): String? {
+    override fun sleep(env: Env, note: (String) -> Unit): String? {
         if (listed(env)) return null
+        note("added")
         return if (env.sh("dumpsys deviceidle whitelist +$pkg >/dev/null").ok && listed(env)) "added" else null
     }
 

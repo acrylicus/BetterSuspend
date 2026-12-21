@@ -19,6 +19,11 @@ class Env(val context: Context, val sh: (String) -> Out)
 /**
  * One thing changed while the Thor sleeps. [sleep] returns the state to put back if it changed
  * something (kept in the Ledger), or null if there was nothing to do; [wake] puts back exactly that.
+ *
+ * Just before it changes anything, [sleep] hands that state to `note`, which writes it to the
+ * Ledger there and then: if the app is killed halfway through (the low-memory killer is busy
+ * right after screen-off), the change is still put back on wake. So [wake] must be safe to run
+ * for a change that was noted but never made.
  */
 interface SleepAction {
     val id: String
@@ -26,7 +31,7 @@ interface SleepAction {
     /** How the change reads in the log ("Wi-Fi off", "Tailscale paused"). */
     val asleep: String get() = "$label paused"
     fun wanted(cfg: Config): Boolean
-    fun sleep(env: Env): String?
+    fun sleep(env: Env, note: (String) -> Unit = {}): String?
     /** False if it couldn't be put back: the Ledger keeps it and it is tried again. */
     fun wake(env: Env, before: String): Boolean
 }
@@ -47,8 +52,9 @@ object WifiAction : SleepAction {
     override val asleep = "Wi-Fi off"
     override fun wanted(cfg: Config) = cfg.sleepWifi
     fun on(env: Env) = env.sh("cmd wifi status").text.lineSequence().firstOrNull()?.contains("enabled") == true
-    override fun sleep(env: Env): String? {
+    override fun sleep(env: Env, note: (String) -> Unit): String? {
         if (!on(env)) return null
+        note("on")
         return if (env.sh("svc wifi disable").ok) "on" else null
     }
     override fun wake(env: Env, before: String): Boolean {
@@ -69,7 +75,7 @@ object AdbWifiAction : SleepAction {
     override val asleep = ""
     private const val KEY = "adb_wifi_enabled"
     override fun wanted(cfg: Config) = cfg.sleepWifi
-    override fun sleep(env: Env): String? =
+    override fun sleep(env: Env, note: (String) -> Unit): String? =
         if (WifiAction.on(env) && env.sh("settings get global $KEY").text.trim() == "1") "on" else null
     override fun wake(env: Env, before: String): Boolean {
         if (env.sh("settings get global $KEY").text.trim() == "1") return true
@@ -88,8 +94,9 @@ object BluetoothAction : SleepAction {
     override fun wanted(cfg: Config) = cfg.sleepBluetooth
     // 2 = on while airplane mode is on
     private fun on(env: Env) = env.sh("settings get global bluetooth_on").text.trim().let { it == "1" || it == "2" }
-    override fun sleep(env: Env): String? {
+    override fun sleep(env: Env, note: (String) -> Unit): String? {
         if (!on(env)) return null
+        note("on")
         return if (env.sh("cmd bluetooth_manager disable || svc bluetooth disable").ok) "on" else null
     }
     override fun wake(env: Env, before: String): Boolean {
@@ -113,9 +120,12 @@ object BatterySaverAction : SleepAction {
     private const val NO_NIGHT = "enable_night_mode=false"
     override fun wanted(cfg: Config) = cfg.sleepSaver
     private fun on(env: Env) = env.context.getSystemService(PowerManager::class.java).isPowerSaveMode
-    override fun sleep(env: Env): String? {
+    override fun sleep(env: Env, note: (String) -> Unit): String? {
         if (on(env)) return null
-        val prev = env.sh("settings get global $KEY").text.trim().ifEmpty { "null" }
+        val read = env.sh("settings get global $KEY")
+        if (!read.ok) return null  // without the old constants there is nothing safe to put back
+        val prev = read.text.trim().ifEmpty { "null" }
+        note(prev)
         val next = if (prev == "null") NO_NIGHT else if (prev.contains("enable_night_mode=")) prev.replace(Regex("enable_night_mode=\\w+"), NO_NIGHT) else "$prev,$NO_NIGHT"
         if (!env.sh("settings put global $KEY ${shq(next)}").ok) return null
         // Android refuses Battery Saver while plugged in, and the command still succeeds
@@ -148,11 +158,14 @@ object ScanAction : SleepAction {
     private fun wifiScan(env: Env) = env.sh("settings get global wifi_scan_always_enabled").text.trim() == "1"
     private fun bleScan(env: Env) = env.sh("settings get global ble_scan_always_enabled").text.trim() == "1"
     private fun location(env: Env) = env.sh("cmd location is-location-enabled").text.trim().startsWith("true")
-    override fun sleep(env: Env): String? {
+    override fun sleep(env: Env, note: (String) -> Unit): String? {
+        val was = (if (wifiScan(env)) "w" else "") + (if (bleScan(env)) "b" else "") + (if (location(env)) "l" else "")
+        if (was.isEmpty()) return null
+        note(was)
         var changed = ""
-        if (wifiScan(env) && env.sh("settings put global wifi_scan_always_enabled 0").ok) changed += "w"
-        if (bleScan(env) && env.sh("settings put global ble_scan_always_enabled 0").ok) changed += "b"
-        if (location(env) && env.sh("cmd location set-location-enabled false").ok) changed += "l"
+        if ('w' in was && env.sh("settings put global wifi_scan_always_enabled 0").ok) changed += "w"
+        if ('b' in was && env.sh("settings put global ble_scan_always_enabled 0").ok) changed += "b"
+        if ('l' in was && env.sh("cmd location set-location-enabled false").ok) changed += "l"
         return changed.ifEmpty { null }
     }
     override fun wake(env: Env, before: String): Boolean {
@@ -178,13 +191,23 @@ object GmsAction : SleepAction {
     private const val P = "com.google.android.gms"
     override fun wanted(cfg: Config) = cfg.holdGms
     private fun listed(env: Env) = env.sh("dumpsys deviceidle whitelist").text.lineSequence().any { it.startsWith("system,$P,") }
-    override fun sleep(env: Env): String? {
+    override fun sleep(env: Env, note: (String) -> Unit): String? {
         if (!listed(env)) return null
+        note("listed")
         env.sh("dumpsys deviceidle sys-whitelist -$P >/dev/null")
         return if (!listed(env)) "listed" else null
     }
     override fun wake(env: Env, before: String): Boolean {
         if (!listed(env)) env.sh("dumpsys deviceidle sys-whitelist +$P >/dev/null")
+        return listed(env)
+    }
+
+    /** Puts Play services back on the list if it is missing. True if it was, and is back. */
+    fun heal(env: Env): Boolean {
+        val list = env.sh("dumpsys deviceidle whitelist")
+        // no answer is not "missing"
+        if (!list.ok || list.text.isBlank() || list.text.lineSequence().any { it.startsWith("system,$P,") }) return false
+        env.sh("dumpsys deviceidle sys-whitelist +$P >/dev/null")
         return listed(env)
     }
 }

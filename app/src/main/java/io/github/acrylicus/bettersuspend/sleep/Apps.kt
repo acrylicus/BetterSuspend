@@ -96,10 +96,11 @@ object SyncthingFork : AppIntegration(
         send(env.context, pkg, RECEIVER, "$pkg.action.$action")
     }
 
-    override fun sleep(env: Env): String? {
+    override fun sleep(env: Env, note: (String) -> Unit): String? {
         val pkg = pkg(env)
         val before = state(env, pkg)
         if (before == "2") return null
+        note(before)
         command(env, pkg, "2")
         return before
     }
@@ -164,9 +165,10 @@ object BasicSync : AppIntegration(
         else -> "$P.STOP"
     })
 
-    override fun sleep(env: Env): String? {
+    override fun sleep(env: Env, note: (String) -> Unit): String? {
         val st = state(env.context) ?: return null
         if (st.mode == "MANUAL_MODE_STOPPED") return null
+        note(st.mode)
         send(env.context, P, RECEIVER, "$P.STOP")
         return st.mode
     }
@@ -213,9 +215,10 @@ object RaOfflineProxy : AppIntegration(
         return queue == "caching" || queue == "waiting" || awards == "waiting" || awards == "syncing"
     }
 
-    override fun sleep(env: Env): String? {
+    override fun sleep(env: Env, note: (String) -> Unit): String? {
         val s = status(env) ?: return null
         if (!s.optBoolean("running") || busy(s)) return null
+        note("running")
         return if (call(env, "stop")?.getString("result") == "ok") "running" else null
     }
 
@@ -232,8 +235,9 @@ object Tailscale : AppIntegration(
     private const val RECEIVER = "com.tailscale.ipn.IPNReceiver"
     private fun connected(env: Env) = serviceRunning(env, P, "com.tailscale.ipn.IPNService")
 
-    override fun sleep(env: Env): String? {
+    override fun sleep(env: Env, note: (String) -> Unit): String? {
         if (!connected(env)) return null
+        note("on")
         send(env.context, P, RECEIVER, "$P.DISCONNECT_VPN")
         return "on"
     }
@@ -265,9 +269,10 @@ object JamesDsp : AppIntegration(
     /** So switching it back on doesn't stop at a consent prompt (what its own setup suggests). */
     fun prepare(env: Env) { env.sh("appops set ${pkg(env)} PROJECT_MEDIA allow") }
 
-    override fun sleep(env: Env): String? {
+    override fun sleep(env: Env, note: (String) -> Unit): String? {
         // only its audio processing service counts: it also has a tile and a notification listener
         if (!env.sh("dumpsys activity services ${pkg(env)}").text.contains("AudioProcessorService")) return null
+        note("on")
         power(env, false)
         return "on"
     }
@@ -289,10 +294,11 @@ object KeyMapper : AppIntegration(
     private const val P = "io.github.sds100.keymapper"
     private const val RECEIVER = "io.github.sds100.keymapper.api.PauseMappingsBroadcastReceiver"
 
-    override fun sleep(env: Env): String? {
+    override fun sleep(env: Env, note: (String) -> Unit): String? {
         // Pause only when Key Mapper has said, since this boot, that its mappings are running.
         // Unknown means leave it alone, or a pause the user made would be undone on wake.
         if (KeyMapperStateReceiver.paused(env.context) != false) return null
+        note("running")
         send(env.context, P, RECEIVER, "$P.ACTION_PAUSE_MAPPINGS")
         return "running"
     }

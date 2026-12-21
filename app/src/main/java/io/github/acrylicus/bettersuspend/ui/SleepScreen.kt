@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.DirectionsWalk
 import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material.icons.outlined.Snooze
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.MaterialTheme
@@ -99,7 +100,17 @@ fun SleepScreen(model: Model) {
             }
         }
         item {
-            Section("Safety", footer = "The game is closed, but Wi-Fi and everything else is put back first, so it starts up normally.") {
+            Section("Safety", footer = "Powering off closes the game, but Wi-Fi and everything else is put back first, so the Thor starts up normally.") {
+                SwitchRow("Warn when the Thor can't sleep", cfg.keptAwakeWarn, { model.set("kept_awake_warn", it) }, Icons.Outlined.NotificationsActive,
+                    "A notification with a sound when an app keeps the Thor awake for 5 minutes with the screen off, or the battery goes fast while asleep. Not while charging.")
+                RowDivider()
+                ChoiceRow(
+                    "Close an app that keeps the Thor awake", listOf(0 to "Never", 30 to "30 min", 60 to "1 h", 120 to "2 h"),
+                    cfg.keptAwakeClose, { model.set("kept_awake_close", it) },
+                    subtitle = "A game that leaves its sound running stops the Thor sleeping all night. Closing it loses anything unsaved. " +
+                        "Never closed: apps playing media, apps you keep running, apps that came with the Thor, and anything while charging."
+                )
+                RowDivider()
                 ChoiceRow(
                     "Power off when the battery runs low", listOf(0 to "Never", 3 to "3%", 5 to "5%", 10 to "10%"),
                     cfg.lowBatteryOff, { model.set("low_battery_off", it) },

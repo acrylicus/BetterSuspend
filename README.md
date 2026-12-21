@@ -37,7 +37,7 @@ On top of that, all optional:
 - **Apps:** pick any installed app to keep running while asleep (notifications, downloads) or to close when it sleeps. Also pauses Syncthing-Fork, BasicSync, RAOfflineProxy, Tailscale, RootlessJamesDSP and Key Mapper, with optional syncs.
 - **Stats:** a timeline of sleep and screen-on time, coloured by how fast the battery went, from one day to three months.
 - **After each sleep:** a summary notification with time asleep, battery used, what woke it and which apps' alarms did.
-- **Safety:** power off at 3, 5 or 10 % while asleep, instead of running down to empty.
+- **Safety:** a warning when an app keeps the Thor awake with the screen off (a game that leaves its sound running, say) or the battery goes fast while asleep, with the option to close that app after 30 minutes to 2 hours; power off at 3, 5 or 10 % while asleep, instead of running down to empty.
 - **Updates:** checks GitHub for new releases.
 
 ## Notes

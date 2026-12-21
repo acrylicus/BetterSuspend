@@ -20,6 +20,7 @@ import io.github.acrylicus.bettersuspend.data.Store
 import io.github.acrylicus.bettersuspend.doze.DozeGate
 import io.github.acrylicus.bettersuspend.lid.Lid
 import io.github.acrylicus.bettersuspend.root.PService
+import io.github.acrylicus.bettersuspend.root.Root
 import io.github.acrylicus.bettersuspend.root.ShizukuBackend
 import io.github.acrylicus.bettersuspend.service.Engine
 import io.github.acrylicus.bettersuspend.service.SuspendService
@@ -234,6 +235,8 @@ class Model(app: Application) : AndroidViewModel(app) {
         appendLine("Status: ${s.gate}")
         appendLine("Settings: ${config.value}")
         appendLine("Pending restores: ${Ledger.get(store)}")
+        appendLine("Sleep in progress on record: ${store.prefs.getString("open_sleep", null)?.take(300) ?: "none"}")
+        appendLine("Root commands that never answered (still waiting): ${Root.stuckCommands}")
         appendLine("Last problem: ${store.lastError.ifEmpty { "none" }}")
         appendLine()
         appendLine("Sleep sessions:")
@@ -267,7 +270,7 @@ class Model(app: Application) : AndroidViewModel(app) {
                 if (target == null) UpdateState.UpToDate else {
                     val skipped = store.prefs.getString("update_skip", "") == target.version
                     val snoozed = System.currentTimeMillis() < (store.prefs.getString("update_later", null)?.toLongOrNull() ?: 0L)
-                    if (!quiet || (!viaObtainium && !skipped && !snoozed)) _prompt.value = true
+                    if (!quiet || (!viaObtainium && !skipped && !snoozed && Updater.official(c))) _prompt.value = true
                     UpdateState.Available(target, list)
                 }
             },
