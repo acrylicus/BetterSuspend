@@ -422,6 +422,7 @@ fun SessionDetail(s: Session) {
             }
             if (s.appWakes.isNotEmpty()) Text("Woken by: ${s.appWakes.joinToString()}", style = MaterialTheme.typography.bodyMedium, color = dim)
             if (s.closed.isNotEmpty()) Text("Closed while asleep: ${s.closed.joinToString("; ")}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            if (s.keptAwake.isNotEmpty()) Text("Kept awake by ${s.keptAwake.joinToString()}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             if (s.actions.isNotEmpty()) Text("While asleep: ${s.actions.joinToString()}", style = MaterialTheme.typography.bodyMedium, color = dim)
         }
     }

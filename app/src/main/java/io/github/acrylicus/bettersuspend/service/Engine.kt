@@ -41,6 +41,7 @@ import io.github.acrylicus.bettersuspend.sleep.WifiAction
 import io.github.acrylicus.bettersuspend.sleep.CleanGuardAction
 import io.github.acrylicus.bettersuspend.sleep.ExitReasons
 import io.github.acrylicus.bettersuspend.sleep.InstalledApps
+import io.github.acrylicus.bettersuspend.sleep.KeptAwake
 import io.github.acrylicus.bettersuspend.sleep.OnScreen
 import io.github.acrylicus.bettersuspend.sleep.settle
 import io.github.acrylicus.bettersuspend.ui.MainActivity
@@ -66,6 +67,8 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     private val reforceLock = lock("reforce")
     private val periodicLock = lock("periodic")
     private val syncLock = lock("sync")
+    private val powerLock = lock("power")
+    private val batteryLock = lock("battery")
 
     private var pending: ScheduledFuture<*>? = null
     private var restoreRetry: ScheduledFuture<*>? = null
@@ -81,8 +84,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     private var sleepRealtime = 0L
     private var sleepCharge = 0
     private var sleepLevel = 0
-    private var plugged = false
-    private var charged = false
+    private var plugged = false        // plugged in when this stretch of the sleep began
     private var forced = false
     private var continuing = false     // a screen-off that follows a false wake under the lid
     private var reforces = 0
@@ -91,6 +93,12 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     private var alarmsBefore: Map<String, Int>? = null     // per-app alarm wake-ups at sleep start
     private var onScreen: List<String> = emptyList()       // apps on the screens when the sleep started
     private var shuttingDown = false
+    private var nightStart = 0L         // when the sleep began; a charger in or out starts a new stretch (sleepStart)
+    private var skipped: String? = null // why this sleep's while-asleep actions were left alone
+    private var powerPending: ScheduledFuture<*>? = null
+    private var lowBatteryCheck: ScheduledFuture<*>? = null
+    private var keptCheck: ScheduledFuture<*>? = null
+    private val keptAwake = linkedSetOf<String>()  // what held the CPU awake during this sleep
     // the current screen-on period (playtime), recorded for the Stats timeline
     private var awakeStart = 0L
     private var awakeRealtime = 0L
@@ -131,12 +139,11 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         worker.schedule({ runCatching(block).onFailure { log("Error: $it") } }, seconds, TimeUnit.SECONDS)
 
     fun shutdown() {
-        pending?.cancel(false)
-        restoreRetry?.cancel(false)
+        listOf(pending, restoreRetry, powerPending, lowBatteryCheck, keptCheck).forEach { it?.cancel(false) }
         syncCancel = true
         worker.shutdownNow()
         syncWorker.shutdownNow()
-        listOf(graceLock, reforceLock, periodicLock, syncLock).forEach { if (it.isHeld) it.release() }
+        listOf(graceLock, reforceLock, periodicLock, syncLock, powerLock, batteryLock).forEach { if (it.isHeld) it.release() }
     }
 
     // ---------------------------------------------------------------- start / settings
@@ -177,7 +184,8 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             // Started with the screen already off (updated or restarted mid-sleep): no screen-off
             // broadcast will come, so pick the sleep up here. Re-forcing, the lid check and the
             // session all depend on it.
-            log("Restarted while asleep: carrying on with the sleep")
+            log(if (SystemClock.elapsedRealtime() < BOOT_GRACE_MS) "Started after a reboot with the screen off: sleeping"
+                else "Restarted while asleep: carrying on with the sleep")
             graceLock.acquire((cfg().graceS + 30) * 1000L)
             screenOff()
         }
@@ -209,17 +217,11 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             // first, while the screens' apps are still known: AYN's standby clean-up may run soon
             onScreen = runCatching { OnScreen.apps(env()) }.getOrDefault(emptyList()).filter { it != DozeGate.PKG }
             guardStandbyClean(cfg)
-            sleepStart = System.currentTimeMillis()
-            sleepUptime = SystemClock.uptimeMillis()
-            sleepRealtime = SystemClock.elapsedRealtime()
-            sleepCharge = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
-            sleepLevel = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-            plugged = pluggedIn()
-            charged = false
-            reforces = 0
             sessionActions.clear()
-            wakeBefore = Wakeups.snapshot(env())
-            alarmsBefore = AlarmWakes.snapshot(env())
+            keptAwake.clear()
+            skipped = null
+            startStretch()
+            nightStart = sleepStart
         }
         forced = false
         pending?.cancel(false)
@@ -227,6 +229,19 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         if (watcherOn || cfg.lidPowerSleep) stopWatcher(lid)
         if (lid.closed() == true) onLidClosed(cfg, lid) else putBackChargeSeparation(lid)
         pending = later(cfg.graceS.toLong()) { enterSleep() }
+    }
+
+    /** Starts counting a stretch of the sleep: at screen-off, or when a charger went in or out. */
+    private fun startStretch() {
+        sleepStart = System.currentTimeMillis()
+        sleepUptime = SystemClock.uptimeMillis()
+        sleepRealtime = SystemClock.elapsedRealtime()
+        sleepCharge = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+        sleepLevel = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        plugged = pluggedIn()
+        reforces = 0
+        wakeBefore = Wakeups.snapshot(env())
+        alarmsBefore = AlarmWakes.snapshot(env())
     }
 
     private fun enterSleep() {
@@ -240,7 +255,13 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             if (!continuing && cfg.syncBefore && cfg.apps.isNotEmpty() && why == null) runSync("before sleep", asleep = true)
             if (pm.isInteractive) return
             if (cfg.sleepActionsOn) {
-                if (why != null) { if (!continuing) log("Left Wi-Fi, Bluetooth and apps alone: $why") } else runSleepActions(cfg)
+                if (why != null) {
+                    if (!continuing) log("Left Wi-Fi, Bluetooth and apps alone: $why")
+                    skipped = why
+                } else {
+                    runSleepActions(cfg)
+                    skipped = null
+                }
             }
             // apps the user keeps running go on the allow list whatever the conditions say
             runActions(AllowAction.all(cfg))
@@ -253,6 +274,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             }
             if (!continuing && cfg.syncPeriodic && cfg.apps.isNotEmpty() && why == null) schedulePeriodic(cfg)
             if (!continuing && cfg.lowBatteryOff > 0) scheduleBatteryCheck()
+            if (!continuing) scheduleKeptCheck(KEPT_FIRST_S)
             if (pm.isInteractive) onScreenOn()
         } finally {
             if (graceLock.isHeld) graceLock.release()
@@ -328,12 +350,15 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         sleepStart = 0
         continuing = false
         forced = false
+        skipped = null
         cancelPeriodic()
         cancelBatteryCheck()
+        listOf(powerPending, lowBatteryCheck, keptCheck).forEach { it?.cancel(false) }
+        listOf(powerLock, batteryLock).forEach { if (it.isHeld) it.release() }
         needUnforce = true
         restoreTries = 0
         restoreAll("wake")
-        if (start > 0) logSession(start, closedWhileAsleep(start))
+        if (start > 0) logSession(start, closedWhileAsleep(nightStart))
         startAwake()
         // only after a real sleep, and once (a wake during enterSleep calls this twice)
         if (start > 0 && cfg.syncAfter && cfg.apps.isNotEmpty()) afterWakeSync = syncWorker.submit {
@@ -387,7 +412,63 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     }
 
     // ---------------------------------------------------------------- idle / power
-    fun onPowerConnected() { if (sleepStart > 0) charged = true; if (awakeStart > 0) awakeCharged = true }
+    fun onPowerConnected() { if (awakeStart > 0) awakeCharged = true; onPowerChanged() }
+    fun onPowerDisconnected() = onPowerChanged()
+
+    /**
+     * Charger in or out while asleep. Once it has settled, the stretch so far is logged as its own
+     * entry, so a sleep only shows as charging for the time it really was, and a new stretch
+     * starts. Unplugged, the while-asleep actions that were left alone for charging run now.
+     */
+    private fun onPowerChanged() {
+        if (sleepStart == 0L) return
+        powerLock.acquire(60_000L)
+        post {
+            powerPending?.cancel(false)
+            powerPending = later(POWER_SETTLE_S) {
+                try { powerSettled() } finally { if (powerLock.isHeld) powerLock.release() }
+            }
+        }
+    }
+
+    private fun powerSettled() {
+        if (sleepStart == 0L || pm.isInteractive || shuttingDown) return
+        val now = pluggedIn()
+        if (now == plugged) return  // back as it was (a wobble)
+        logSession(sleepStart, summary = false)
+        startStretch()
+        log(if (now) "Charger in while asleep" else "Charger out while asleep")
+        val cfg = cfg()
+        if (!now && skipped != null && cfg.sleepActionsOn && Conditions.blocked(cfg, c) == null) {
+            skipped = null
+            runSleepActions(cfg)
+            if (cfg.syncPeriodic && cfg.apps.isNotEmpty()) schedulePeriodic(cfg)
+        }
+    }
+
+    // ---------------------------------------------------------------- kept awake
+    private fun scheduleKeptCheck(seconds: Long) {
+        keptCheck?.cancel(false)
+        keptCheck = later(seconds) { checkKeptAwake() }
+    }
+
+    /**
+     * Names what holds the CPU awake when a sleep isn't sleeping (a game still playing sound, say).
+     * The worker's clock stops while the CPU is suspended, so this comes due only after minutes of
+     * being awake: a normal sleep takes hours to get there, and then finds nothing to name.
+     */
+    private fun checkKeptAwake() {
+        if (sleepStart == 0L || pm.isInteractive) return
+        val real = SystemClock.elapsedRealtime() - sleepRealtime
+        val up = SystemClock.uptimeMillis() - sleepUptime
+        if (real > 0 && up * 100 / real >= KEPT_AWAKE_PCT) {
+            val names = runCatching { KeptAwake.now(env()) }.getOrDefault(emptyList())
+            val new = names.filter { it !in keptAwake }
+            keptAwake += names
+            if (new.isNotEmpty()) log("Can't sleep: kept awake by ${new.joinToString()}")
+        }
+        scheduleKeptCheck(KEPT_EVERY_S)
+    }
 
     private fun startAwake() {
         awakeStart = System.currentTimeMillis()
@@ -600,7 +681,7 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
         post {
             try {
                 if (sleepStart == 0L || pm.isInteractive) return@post
-                checkBattery(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY), pluggedIn())
+                checkBattery()
                 if (!shuttingDown) scheduleBatteryCheck()
             } finally {
                 if (periodicLock.isHeld) periodicLock.release()
@@ -612,16 +693,42 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     fun onBatteryChanged(level: Int, plugged: Boolean) {
         val cfg = cfg()
         if (cfg.lowBatteryOff <= 0 || plugged || level > cfg.lowBatteryOff || sleepStart == 0L || shuttingDown) return
-        post { if (!pm.isInteractive) checkBattery(level, plugged) }
+        batteryLock.acquire(60_000L)
+        post { if (!checkBattery() && batteryLock.isHeld) batteryLock.release() }
     }
 
     /**
-     * Too low while asleep: put back everything the sleep changed (Wi-Fi off, say, would outlast
-     * the reboot), then power off cleanly instead of running down to empty.
+     * Too low while asleep: after a short wait (a charger being plugged in shows up a moment after
+     * the battery update that brought us here), put back everything the sleep changed (Wi-Fi off,
+     * say, would outlast the reboot), then power off cleanly instead of running down to empty.
+     * True while that wait is on.
      */
-    private fun checkBattery(level: Int, plugged: Boolean) {
+    private fun checkBattery(): Boolean {
+        if (lowBattery() == null) return false
+        if (lowBatteryCheck?.isDone == false) return true
+        batteryLock.acquire(60_000L)
+        lowBatteryCheck = later(LOW_BATTERY_CONFIRM_S) {
+            try { powerOffIfStillLow() } finally { if (batteryLock.isHeld) batteryLock.release() }
+        }
+        return true
+    }
+
+    /**
+     * The level to power off at, read now and not taken from a broadcast, or null. Only a drop to
+     * the limit during this sleep counts: a Thor switched on, or put to sleep, already that low is
+     * left alone, and so is one that booted a few minutes ago.
+     */
+    private fun lowBattery(): Int? {
         val cfg = cfg()
-        if (cfg.lowBatteryOff <= 0 || plugged || level > cfg.lowBatteryOff || shuttingDown || pm.isInteractive) return
+        if (cfg.lowBatteryOff <= 0 || shuttingDown || sleepStart == 0L || pm.isInteractive) return null
+        if (pluggedIn() || bm.isCharging) return null
+        if (SystemClock.elapsedRealtime() < BOOT_GRACE_MS) return null
+        val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        return level.takeIf { it <= cfg.lowBatteryOff && it < sleepLevel }
+    }
+
+    private fun powerOffIfStillLow() {
+        val level = lowBattery() ?: return
         shuttingDown = true
         if (BuildConfig.DEBUG && store.prefs.getBoolean("debug_dry_run_power_off", false)) {
             log("(test) battery at $level% while asleep: would put things back and power off"); shuttingDown = false; return
@@ -643,11 +750,13 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
             s.wakes?.let { w -> "woke ${w}×" + if (s.wakeReasons.isEmpty()) "" else ": ${s.wakeReasons.joinToString()}" },
             s.blocked?.takeIf { it > 0 }?.let { b -> "sleep blocked ${b}×" },
         ).joinToString("  ·  ")
+        val kept = if (s.keptAwake.isEmpty()) "" else "Kept awake by ${s.keptAwake.joinToString()}\n"
         val closed = if (s.closed.isEmpty()) "" else "Closed while asleep: ${s.closed.joinToString("; ")}\n"
-        val long = closed + text + if (s.appWakes.isEmpty()) "" else "\nWoken by: ${s.appWakes.joinToString()}"
+        val head = kept + closed
+        val long = head + text + if (s.appWakes.isEmpty()) "" else "\nWoken by: ${s.appWakes.joinToString()}"
         val open = PendingIntent.getActivity(c, 3, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         nm.notify(SUMMARY_ID, Notification.Builder(c, SUMMARY_CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(if (s.closed.isEmpty()) text else closed.trim())
+            .setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(head.trim().ifEmpty { text })
             .setStyle(Notification.BigTextStyle().bigText(long))
             .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).build())
     }
@@ -658,30 +767,38 @@ class Engine(private val c: Context, private val report: (String) -> Unit) {
     }
 
     // ---------------------------------------------------------------- stats
-    private fun logSession(start: Long, closed: List<String> = emptyList()) {
+    /** Logs the stretch from [start]; [summary]: also post the after-sleep notification (on wake). */
+    private fun logSession(start: Long, closed: List<String> = emptyList(), summary: Boolean = true) {
         val realDelta = SystemClock.elapsedRealtime() - sleepRealtime
         val hours = realDelta / 3_600_000.0  // elapsed time, so a clock change can't skew the rate
         if (hours < 1.0 / 60) return
         val usedMah = (sleepCharge - bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)) / 1000.0
         val upDelta = SystemClock.uptimeMillis() - sleepUptime
         val deep = if (realDelta > 0) ((realDelta - upDelta) * 100 / realDelta).toInt().coerceIn(0, 100) else null
-        // plugged in at all counts, even when not charging (full, or Charging Separation's bypass)
-        val wasCharged = plugged || charged || pluggedIn() || usedMah < 0
+        // plugged in counts, even when not charging (full, or Charging Separation's bypass); a
+        // charger that went in or out mid-sleep ended the stretch before, so this one is all one way
+        val wasCharged = plugged || usedMah < 0
         val rate = if (wasCharged || hours < 10.0 / 60 || sleepLevel <= 0 || sleepCharge <= 0) null
         else usedMah / (sleepCharge / 1000.0 * 100 / sleepLevel) * 100 / hours
         val wakes = Wakeups.since(wakeBefore, Wakeups.snapshot(env()))
         val session = Session(start, start + realDelta, usedMah, rate, deep, wasCharged, reforces, sessionActions.toList(),
             wakes?.wakes, wakes?.reasons ?: emptyList(), wakes?.blocked,
-            appWakes = AlarmWakes.since(c, alarmsBefore, AlarmWakes.snapshot(env())), closed = closed)
+            appWakes = AlarmWakes.since(c, alarmsBefore, AlarmWakes.snapshot(env())), closed = closed, keptAwake = keptAwake.toList())
         Sessions.add(store, session)
         val shortOk = BuildConfig.DEBUG && store.prefs.getBoolean("debug_summary_short", false)
-        if (cfg().wakeSummary && (hours >= 10.0 / 60 || shortOk)) postSummary(session, sleepLevel - bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
+        if (summary && cfg().wakeSummary && (hours >= 10.0 / 60 || shortOk)) postSummary(session, sleepLevel - bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
     }
 
     companion object {
         private const val MAX_REFORCES = 5
         private const val MIN_REFORCE_GAP_MS = 10_000L
         private const val CHARGE_SEP = "chargesep"
+        private const val POWER_SETTLE_S = 5L           // a charger going in or out must hold this long
+        private const val LOW_BATTERY_CONFIRM_S = 15L   // and so must a low battery, before powering off
+        private const val BOOT_GRACE_MS = 5 * 60_000L   // no low-battery power-off this soon after boot
+        private const val KEPT_FIRST_S = 180L           // CPU-awake time into a sleep before asking what holds it
+        private const val KEPT_EVERY_S = 1_200L
+        private const val KEPT_AWAKE_PCT = 50           // awake this share of the sleep so far
         const val SUMMARY_CHANNEL = "summary"
         private const val SUMMARY_ID = 2
     }

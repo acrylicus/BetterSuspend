@@ -32,6 +32,7 @@ class SuspendService : Service() {
                 Intent.ACTION_SCREEN_ON -> { engine.onScreenOn(); engine.onDockChanged() }
                 PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> engine.onIdleModeChanged()
                 Intent.ACTION_POWER_CONNECTED -> engine.onPowerConnected()
+                Intent.ACTION_POWER_DISCONNECTED -> engine.onPowerDisconnected()
                 ACTION_PERIODIC -> engine.onPeriodicSync()
                 Intent.ACTION_BATTERY_CHANGED -> engine.onBatteryChanged(
                     intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, 100),
@@ -62,6 +63,7 @@ class SuspendService : Service() {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
             addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(ACTION_PERIODIC)
             addAction(Intent.ACTION_BATTERY_CHANGED)
         }, RECEIVER_NOT_EXPORTED)

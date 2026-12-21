@@ -165,13 +165,14 @@ data class Session(
     val awake: Boolean = false,              // a screen-on period, not a sleep
     val appWakes: List<String> = emptyList(),  // apps whose alarms woke it, "Google Play services 18"
     val closed: List<String> = emptyList(),    // apps on screen that were closed while asleep, with why
+    val keptAwake: List<String> = emptyList(), // what held the CPU awake while asleep, "Azahar (sound)"
 ) {
     val hours get() = (end - start) / 3_600_000.0
     fun json() = JSONObject().put("s", start).put("e", end).put("mah", usedMah)
         .put("r", pctPerHour ?: JSONObject.NULL).put("d", deepSleepPct ?: JSONObject.NULL)
         .put("c", charged).put("f", reforces).put("a", JSONArray(actions))
         .put("w", wakes ?: JSONObject.NULL).put("wr", JSONArray(wakeReasons))
-        .put("b", blocked ?: JSONObject.NULL).put("br", JSONArray(blockedReasons)).put("k", awake).put("aw", JSONArray(appWakes)).put("cl", JSONArray(closed))
+        .put("b", blocked ?: JSONObject.NULL).put("br", JSONArray(blockedReasons)).put("k", awake).put("aw", JSONArray(appWakes)).put("cl", JSONArray(closed)).put("ka", JSONArray(keptAwake))
 
     companion object {
         fun from(o: JSONObject) = Session(
@@ -187,6 +188,7 @@ data class Session(
             o.optBoolean("k"),
             o.optJSONArray("aw")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
             o.optJSONArray("cl")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
+            o.optJSONArray("ka")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
         )
     }
 }
