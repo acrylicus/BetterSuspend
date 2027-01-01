@@ -28,8 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.acrylicus.bettersuspend.R
 
 /** A titled group of settings on a tonal card. */
 @Composable
@@ -168,8 +170,11 @@ fun Notice(text: String, icon: ImageVector, error: Boolean = false, action: (@Co
 private fun textColor(enabled: Boolean) =
     if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
 
-fun hours(h: Double): String = when {
-    h >= 48 -> "%.1f days".format(h / 24)
-    h >= 1 -> "%.1f h".format(h)
-    else -> "%.0f min".format(h * 60)
+fun hours(c: android.content.Context, h: Double): String = when {
+    h >= 48 -> c.getString(R.string.unit_days_fmt).format(h / 24)
+    h >= 1 -> c.getString(R.string.unit_hours_fmt).format(h)
+    else -> c.getString(R.string.unit_min_fmt).format(h * 60)
 }
+
+@Composable
+fun hours(h: Double): String = hours(androidx.compose.ui.platform.LocalContext.current, h)

@@ -21,6 +21,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.acrylicus.bettersuspend.BuildConfig
+import io.github.acrylicus.bettersuspend.R
 import io.github.acrylicus.bettersuspend.update.Updater
 
 /**
@@ -47,28 +49,28 @@ fun UpdateDialog(state: UpdateState, onUpdate: (Updater.Release) -> Unit, onLate
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(24.dp)) {
             Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Update available", style = MaterialTheme.typography.headlineSmall)
+                Text(stringResource(R.string.update_title), style = MaterialTheme.typography.headlineSmall)
                 Text("${BuildConfig.VERSION_NAME} → ${target.version}", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // Notes take what's left once the title and buttons fit (the Thor's screens are short and wide).
                 Column(Modifier.weight(1f, fill = false).heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     since.forEachIndexed { i, r ->
                         if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text("What's new in ${r.version}", style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.update_whats_new_in, r.version), style = MaterialTheme.typography.titleSmall)
                         Text(notes(Updater.whatsNew(r.notes)), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 if (error != null) Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 if (progress != null) {
-                    Text("Downloading…", style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.update_downloading), style = MaterialTheme.typography.bodyMedium)
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { onSkip(target.version) }, enabled = progress == null) { Text("Skip this version") }
+                    TextButton(onClick = { onSkip(target.version) }, enabled = progress == null) { Text(stringResource(R.string.update_skip)) }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onLater) { Text("Later") }
+                    TextButton(onClick = onLater) { Text(stringResource(R.string.update_later)) }
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = { onUpdate(target) }, enabled = progress == null) { Text(if (error != null) "Try again" else "Update") }
+                    Button(onClick = { onUpdate(target) }, enabled = progress == null) { Text(stringResource(if (error != null) R.string.action_try_again else R.string.update_action)) }
                 }
             }
         }

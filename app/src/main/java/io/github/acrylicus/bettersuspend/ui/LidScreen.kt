@@ -12,38 +12,40 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.acrylicus.bettersuspend.R
 
 @Composable
 fun LidScreen(model: Model) {
     val cfg by model.config.collectAsState()
     val st by model.status.collectAsState()
-    Page("Lid & dock", "Clamshell behaviour for the Thor") {
+    Page(stringResource(R.string.lid_title), stringResource(R.string.lid_subtitle)) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile("Lid", when (st.gate?.lidClosed) { true -> "Closed"; false -> "Open"; null -> "—" }, Modifier.weight(1f), icon = Icons.Outlined.Laptop)
-                StatTile("Monitor", if (st.externalDisplay) "Connected" else "None", Modifier.weight(1f), icon = Icons.Outlined.DesktopWindows)
-                StatTile("Charging Separation", when (st.chargeSeparation) { true -> "On"; false -> "Off"; null -> "—" }, Modifier.weight(1f),
+                StatTile(stringResource(R.string.lid_stat_lid), when (st.gate?.lidClosed) { true -> stringResource(R.string.lid_closed); false -> stringResource(R.string.lid_open); null -> "—" }, Modifier.weight(1f), icon = Icons.Outlined.Laptop)
+                StatTile(stringResource(R.string.lid_stat_monitor), stringResource(if (st.externalDisplay) R.string.lid_connected else R.string.common_none), Modifier.weight(1f), icon = Icons.Outlined.DesktopWindows)
+                StatTile(stringResource(R.string.lid_stat_charge_sep), when (st.chargeSeparation) { true -> stringResource(R.string.common_on); false -> stringResource(R.string.common_off); null -> "—" }, Modifier.weight(1f),
                     icon = Icons.Outlined.BatteryChargingFull)
             }
         }
         item {
-            Section("Lid") {
-                SwitchRow("Stay asleep under a closed lid", cfg.lidFalseWake, { model.set("lid_false_wake", it) }, Icons.Outlined.Laptop,
-                    "If a button press wakes the Thor while the lid is shut, it goes straight back to sleep, and Wi-Fi and the rest stay off.")
+            Section(stringResource(R.string.lid_sec_lid)) {
+                SwitchRow(stringResource(R.string.lid_false_wake), cfg.lidFalseWake, { model.set("lid_false_wake", it) }, Icons.Outlined.Laptop,
+                    stringResource(R.string.lid_false_wake_sub))
                 RowDivider()
-                SwitchRow("Charge normally with the lid closed", cfg.lidChargeSeparation, { model.set("lid_charge_sep", it) },
+                SwitchRow(stringResource(R.string.lid_charge_sep), cfg.lidChargeSeparation, { model.set("lid_charge_sep", it) },
                     Icons.Outlined.BatteryChargingFull,
-                    "When the screen goes off with the lid closed, Charging Separation turns off so the battery charges. It comes back on once the lid is open.")
+                    stringResource(R.string.lid_charge_sep_sub))
             }
         }
         item {
-            Section("Docked (lid closed, monitor connected)", footer = "With a monitor attached the Thor stays awake with the lid shut; that's treated as docked use.") {
-                SwitchRow("Sleep when the monitor is unplugged", cfg.lidDisplaySleep, { model.set("lid_display_sleep", it) },
+            Section(stringResource(R.string.lid_sec_docked), footer = stringResource(R.string.lid_sec_docked_footer)) {
+                SwitchRow(stringResource(R.string.lid_display_sleep), cfg.lidDisplaySleep, { model.set("lid_display_sleep", it) },
                     Icons.Outlined.DesktopWindows)
                 RowDivider()
-                SwitchRow("Power button puts it to sleep", cfg.lidPowerSleep, { model.set("lid_power_sleep", it) },
-                    Icons.Outlined.PowerSettingsNew, "While docked with the lid closed.", tag = "Experimental")
+                SwitchRow(stringResource(R.string.lid_power_sleep), cfg.lidPowerSleep, { model.set("lid_power_sleep", it) },
+                    Icons.Outlined.PowerSettingsNew, stringResource(R.string.lid_power_sleep_sub), tag = stringResource(R.string.tag_experimental))
             }
         }
     }

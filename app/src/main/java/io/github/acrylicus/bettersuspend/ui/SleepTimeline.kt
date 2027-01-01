@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.annotation.StringRes
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +44,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.stringResource
+import io.github.acrylicus.bettersuspend.R
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -68,8 +71,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** How much the Stats timeline shows. Up to a week it is a timeline; beyond, a calendar. */
-enum class Span(val days: Int, val label: String) {
-    Day(1, "Day"), Days3(3, "3 days"), Week(7, "Week"), Month(30, "Month"), Months3(91, "3 months");
+enum class Span(val days: Int, @StringRes val labelRes: Int) {
+    Day(1, R.string.span_day), Days3(3, R.string.span_3days), Week(7, R.string.span_week), Month(30, R.string.span_month), Months3(91, R.string.span_3months);
     val calendar get() = days > 7
 }
 
@@ -120,13 +123,14 @@ private fun segments(list: List<Session>, w: Window): List<Seg> {
 }
 
 /** Hours and battery for one kind of period on screen, clipped to the window. */
+@Composable
 private fun totals(segs: List<Seg>, awake: Boolean, what: String): String? {
     val l = segs.filter { it.s.awake == awake }
     if (l.isEmpty()) return null
     val m = l.filter { it.s.used() != null }
     val mh = m.sumOf { it.h }
     val used = m.sumOf { it.h * it.s.pctPerHour!! }
-    return "$what ${hours(l.sumOf { it.h })}" + if (mh > 0) ", %.1f%% used (%s %%/h)".format(used, rateText(used / mh)) else ""
+    return "$what ${hours(l.sumOf { it.h })}" + if (mh > 0) stringResource(R.string.timeline_totals_used_fmt).format(used, rateText(used / mh)) else ""
 }
 
 private fun rateText(r: Double) = if (r >= 10) "%.0f".format(r) else if (r >= 1) "%.1f".format(r) else "%.2f".format(r)
@@ -168,26 +172,29 @@ fun SleepTimeline(sleeps: List<Session>, awake: List<Session>, window: Window, o
 
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Timeline", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.timeline_title), style = MaterialTheme.typography.titleSmall)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 Span.entries.forEachIndexed { i, s ->
                     SegmentedButton(
                         selected = s == window.span, onClick = { onWindow(s, window.end) },
                         shape = SegmentedButtonDefaults.itemShape(i, Span.entries.size), icon = {},
-                        label = { Text(s.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        label = { Text(stringResource(s.labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     )
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { move(-1) }) { Icon(Icons.Outlined.ChevronLeft, "Earlier") }
+                IconButton(onClick = { move(-1) }) { Icon(Icons.Outlined.ChevronLeft, stringResource(R.string.timeline_earlier)) }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(window.label(), style = MaterialTheme.typography.titleMedium)
-                    val lines = listOfNotNull(totals(segs, false, "Asleep"), totals(segs, true, "Screen on"))
-                    Text(lines.joinToString("\n").ifEmpty { "Nothing recorded in this period." },
+                    val lines = listOfNotNull(
+                        totals(segs, false, stringResource(R.string.timeline_asleep)),
+                        totals(segs, true, stringResource(R.string.timeline_screen_on))
+                    )
+                    Text(lines.joinToString("\n").ifEmpty { stringResource(R.string.timeline_empty) },
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (window.end != today) TextButton(onClick = { onWindow(window.span, today) }) { Text("Today") }
-                IconButton(onClick = { move(1) }, enabled = window.end.isBefore(today)) { Icon(Icons.Outlined.ChevronRight, "Later") }
+                if (window.end != today) TextButton(onClick = { onWindow(window.span, today) }) { Text(stringResource(R.string.timeline_today)) }
+                IconButton(onClick = { move(1) }, enabled = window.end.isBefore(today)) { Icon(Icons.Outlined.ChevronRight, stringResource(R.string.timeline_later)) }
             }
             val gestures = Modifier
                 .pointerInput(window.span, window.end) {
@@ -213,8 +220,7 @@ fun SleepTimeline(sleeps: List<Session>, awake: List<Session>, window: Window, o
             else Timeline(segs, window, selected, sh, gestures, onSelect = { selected = if (selected == it) null else it }, onDay = { onWindow(Span.Day, it) })
             Legend(sh)
             Text(
-                if (window.span.calendar) "Pinch to zoom, swipe to move through time, tap a day to open it."
-                else "Pinch to zoom, swipe to move through time. Tap a band for details, or a day to open it.",
+                stringResource(if (window.span.calendar) R.string.timeline_hint_calendar else R.string.timeline_hint_band),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             selected?.let { SessionDetail(it) }
@@ -237,12 +243,12 @@ private fun Legend(sh: Shades) {
         Text(to, style = small, color = c.onSurfaceVariant)
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        ramp(sh.sleepLo, sh.sleepHi, "0.2", "0.8 %/h", "Asleep")
-        ramp(sh.playLo, sh.playHi, "5", "30 %/h", "Screen on")
+        ramp(sh.sleepLo, sh.sleepHi, "0.2", "0.8 %/h", stringResource(R.string.timeline_asleep))
+        ramp(sh.playLo, sh.playHi, "5", "30 %/h", stringResource(R.string.timeline_screen_on))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(22.dp).height(10.dp).clip(RoundedCornerShape(3.dp)).background(sh.charging))
             Spacer(Modifier.width(6.dp))
-            Text("charging", style = small, color = c.onSurfaceVariant)
+            Text(stringResource(R.string.stats_charging), style = small, color = c.onSurfaceVariant)
         }
     }
 }
@@ -251,6 +257,7 @@ private fun Legend(sh: Shades) {
 private fun Timeline(segs: List<Seg>, w: Window, selected: Session?, sh: Shades, gestures: Modifier,
                      onSelect: (Session) -> Unit, onDay: (LocalDate) -> Unit) {
     val c = MaterialTheme.colorScheme
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val measurer = rememberTextMeasurer()
     val label = MaterialTheme.typography.labelSmall.copy(color = c.onSurfaceVariant)
     val bandText = MaterialTheme.typography.labelMedium
@@ -305,9 +312,9 @@ private fun Timeline(segs: List<Seg>, w: Window, selected: Session?, sh: Shades,
             if (widest[s.s] === s) {
                 val used = s.s.used()
                 val text = when {
-                    s.s.charged -> if (single) "charging · ${hours(s.s.hours)}" else null
+                    s.s.charged -> if (single) "${ctx.getString(R.string.stats_charging)} · ${hours(ctx, s.s.hours)}" else null
                     used == null -> null
-                    single -> "%.1f%%  ·  %s".format(used, hours(s.s.hours))
+                    single -> "%.1f%%  ·  %s".format(used, hours(ctx, s.s.hours))
                     else -> "%.1f%%".format(used)
                 }
                 if (text != null) {
@@ -338,6 +345,7 @@ private fun Calendar(segs: List<Seg>, w: Window, today: LocalDate, sh: Shades, g
         Agg(sl.sumOf { it.h }, m.sumOf { it.h }, m.sumOf { it.h * it.s.pctPerHour!! }, l.filter { it.s.awake }.sumOf { it.h })
     }
     val probe = remember { Session(0, 0, 0.0, null, null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val wkFmt = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
     Canvas(
         Modifier.fillMaxWidth().height(top + cellH * weeks.size + 4.dp).then(gestures)
@@ -381,7 +389,7 @@ private fun Calendar(segs: List<Seg>, w: Window, today: LocalDate, sh: Shades, g
                 }
                 if (d == today) drawRoundRect(c.primary, Offset(x0, y0), sz, cr, style = Stroke(2.dp.toPx()))
                 if (a != null && a.sleepH > 0) {
-                    val txt = if (month && a.usedH > 0) "${hours(a.sleepH)}\n%.1f%%".format(a.used) else hours(a.sleepH)
+                    val txt = if (month && a.usedH > 0) "${hours(ctx, a.sleepH)}\n%.1f%%".format(a.used) else hours(ctx, a.sleepH)
                     val tl = measurer.measure(txt, cellText.copy(color = ink))
                     if (tl.size.width <= sz.width && tl.size.height <= sz.height - 6.dp.toPx())
                         drawText(tl, topLeft = Offset(x0 + (sz.width - tl.size.width) / 2, y0 + (sz.height - 6.dp.toPx() - tl.size.height) / 2))
@@ -397,7 +405,7 @@ fun SessionDetail(s: Session) {
     val day = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
     val time = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val sameDay = day.format(Date(s.start)) == day.format(Date(s.end))
-    val span = (if (s.awake) "Screen on: " else "Asleep: ") + "${day.format(Date(s.start))}, ${time.format(Date(s.start))} to " +
+    val span = (if (s.awake) "${stringResource(R.string.timeline_screen_on)}: " else "${stringResource(R.string.timeline_asleep)}: ") + "${day.format(Date(s.start))}, ${time.format(Date(s.start))} – " +
         (if (sameDay) "" else "${day.format(Date(s.end))}, ") + time.format(Date(s.end))
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
@@ -405,25 +413,25 @@ fun SessionDetail(s: Session) {
             Text(span, style = MaterialTheme.typography.titleSmall)
             Text(
                 listOfNotNull(
-                    s.used()?.let { "%.1f%% used".format(it) },
-                    s.pctPerHour?.takeIf { !s.charged }?.let { "${rateText(it)} % per hour" },
+                    s.used()?.let { stringResource(R.string.timeline_used_fmt).format(it) },
+                    s.pctPerHour?.takeIf { !s.charged }?.let { stringResource(R.string.timeline_rate_per_hour, rateText(it)) },
                     hours(s.hours),
-                    if (s.charged) "charging" else null,
-                    s.deepSleepPct?.let { "CPU asleep $it%" },
-                    s.reforces.takeIf { it > 0 }?.let { "sent back to sleep $it×" },
+                    if (s.charged) stringResource(R.string.stats_charging) else null,
+                    s.deepSleepPct?.let { stringResource(R.string.stats_cpu_asleep_pct, it) },
+                    s.reforces.takeIf { it > 0 }?.let { stringResource(R.string.timeline_sent_back_x, it) },
                 ).joinToString("  ·  "),
                 style = MaterialTheme.typography.bodyMedium, color = dim
             )
             s.wakes?.let { n ->
                 Text(listOfNotNull(
-                    "Woke $n×" + if (s.wakeReasons.isEmpty()) "" else ": ${s.wakeReasons.joinToString()}",
-                    s.blocked?.takeIf { it > 0 }?.let { "sleep blocked $it×" },
+                    stringResource(R.string.timeline_woke_x, n) + if (s.wakeReasons.isEmpty()) "" else ": ${s.wakeReasons.joinToString()}",
+                    s.blocked?.takeIf { it > 0 }?.let { stringResource(R.string.timeline_sleep_blocked_x, it) },
                 ).joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = dim)
             }
-            if (s.appWakes.isNotEmpty()) Text("Woken by: ${s.appWakes.joinToString()}", style = MaterialTheme.typography.bodyMedium, color = dim)
-            if (s.closed.isNotEmpty()) Text("Closed while asleep: ${s.closed.joinToString("; ")}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-            if (s.keptAwake.isNotEmpty()) Text("Kept awake by ${s.keptAwake.joinToString()}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-            if (s.actions.isNotEmpty()) Text("While asleep: ${s.actions.joinToString()}", style = MaterialTheme.typography.bodyMedium, color = dim)
+            if (s.appWakes.isNotEmpty()) Text(stringResource(R.string.timeline_woken_by, s.appWakes.joinToString()), style = MaterialTheme.typography.bodyMedium, color = dim)
+            if (s.closed.isNotEmpty()) Text(stringResource(R.string.timeline_closed_asleep, s.closed.joinToString("; ")), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            if (s.keptAwake.isNotEmpty()) Text(stringResource(R.string.timeline_woken_by, s.keptAwake.joinToString()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            if (s.actions.isNotEmpty()) Text("${stringResource(R.string.home_while_asleep)}: ${s.actions.joinToString()}", style = MaterialTheme.typography.bodyMedium, color = dim)
         }
     }
 }

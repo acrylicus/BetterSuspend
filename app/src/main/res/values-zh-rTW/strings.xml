@@ -1,0 +1,312 @@
+<resources>
+    <string name="app_name">BetterSuspend</string>
+
+    <!-- 分頁 -->
+    <string name="tab_home">首頁</string>
+    <string name="tab_sleep">休眠</string>
+    <string name="tab_lid">闔蓋</string>
+    <string name="tab_apps">應用程式</string>
+    <string name="tab_stats">統計</string>
+    <string name="tab_settings">設定</string>
+
+    <!-- 歡迎與初始設定 -->
+    <string name="welcome_subtitle">闔上螢幕後，讓 Thor 真正進入深度休眠，同時不殺掉背景暫停中的遊戲。</string>
+    <string name="welcome_bullet_1">闔蓋數秒後自動進入深度休眠：待機時間從約一天延長到數天。</string>
+    <string name="welcome_bullet_2">休眠時可自動關閉 Wi-Fi、藍牙並暫停背景應用程式，喚醒時全部自動恢復。</string>
+    <string name="welcome_bullet_3">透過 Thor 內建的 root 服務運作；關閉開關即可將所有系統設定還原為出廠預設。</string>
+    <string name="welcome_ack_title">我已瞭解並同意自行承擔使用風險</string>
+    <string name="welcome_ack_subtitle">本應用程式會以 root 權限調整 Android 系統設定，已於 Thor（韌體 1.0.0.377）實測，不會損壞裝置。</string>
+    <string name="action_continue">繼續</string>
+
+    <string name="setup_title">您想如何設定？</string>
+    <string name="setup_recommended_title">套用建議設定</string>
+    <string name="setup_recommended_desc">不用麻煩調整，直接幫我設定成最省電的休眠方案。</string>
+    <string name="setup_configure_title">自行設定 BetterSuspend</string>
+    <string name="setup_configure_desc">我想依照自己的需求逐項調整。</string>
+    <string name="setup_note">建議設定會開啟深度休眠（保留執行中的遊戲）、在休眠期間關閉 Wi-Fi、藍牙、定位與掃描並開啟省電模式、誤喚醒時立即回睡，並暫停支援的背景應用程式。喚醒後一切都會自動還原，之後隨時可再修改。</string>
+
+    <!-- 通用 -->
+    <string name="action_cancel">取消</string>
+    <string name="action_done">完成</string>
+    <string name="action_close">關閉</string>
+    <string name="action_clear">清除</string>
+    <string name="action_change">變更</string>
+    <string name="action_try_again">重試</string>
+    <string name="common_yes">是</string>
+    <string name="common_no">否</string>
+    <string name="common_on">開啟</string>
+    <string name="common_off">關閉</string>
+    <string name="common_none">無</string>
+    <string name="unit_hours_fmt">%.1f 小時</string>
+    <string name="unit_days_fmt">%.1f 天</string>
+    <string name="unit_min_fmt">%.0f 分鐘</string>
+    <string name="unit_s_int">%1$d 秒</string>
+    <string name="unit_min_int">%1$d 分鐘</string>
+    <string name="unit_h_int">%1$d 小時</string>
+    <string name="grace_moment">片刻</string>
+    <string name="grace_seconds">%1$d 秒</string>
+    <string name="grace_minute">1 分鐘</string>
+    <string name="grace_minutes">%1$d 分鐘</string>
+
+    <!-- 首頁 -->
+    <string name="home_last_sleep">上次休眠</string>
+    <string name="home_pct_per_hour_fmt">每小時 %.2f %%</string>
+    <string name="home_avg_drain">平均耗電</string>
+    <string name="home_pct_h_fmt">%.2f %%/小時</string>
+    <string name="home_lid_closed_note">闔蓋狀態</string>
+    <string name="home_full_standby">滿電待機推估</string>
+    <string name="home_at_that_rate">依目前速率</string>
+    <string name="home_while_asleep">休眠期間動作</string>
+    <string name="home_chip_wifi_off">關閉 Wi-Fi</string>
+    <string name="home_chip_bt_off">關閉藍牙</string>
+    <string name="home_chip_saver">省電模式</string>
+    <string name="home_chip_location_off">關閉定位</string>
+    <string name="home_chip_gms">暫緩 Play 服務</string>
+    <string name="home_chip_apps_paused_one">暫停 1 個應用程式</string>
+    <string name="home_chip_apps_paused_many">暫停 %1$d 個應用程式</string>
+    <string name="home_chip_apps_closed">關閉 %1$d 個</string>
+    <string name="home_chip_apps_kept">維持執行 %1$d 個</string>
+    <string name="home_only_deep_sleep">僅啟用深度休眠，Wi-Fi、藍牙與應用程式維持原狀。</string>
+    <string name="home_deep_sleep_plus">深度休眠並同時執行：</string>
+
+    <string name="hero_checking_title">檢查中…</string>
+    <string name="hero_checking_text">正在偵測 root 權限。</string>
+    <string name="hero_needs_root_title">需要 root 權限</string>
+    <string name="hero_root_default_problem">Thor 內建的 root 服務沒有回應。</string>
+    <string name="hero_root_shizuku_hint">或啟動 Shizuku 並授權給 BetterSuspend（設定 › Root 權限）。</string>
+    <string name="hero_needs_attention">需要注意</string>
+    <string name="hero_could_not_enable">無法啟用</string>
+    <string name="hero_off_title">已關閉</string>
+    <string name="hero_off_text">Thor 目前依原廠方式待機，不會強制進入深度休眠。</string>
+    <string name="hero_ready_title">已就緒</string>
+    <string name="hero_ready_force_doze">闔上螢幕後將於 %1$s 進入深度休眠，且遊戲會完整保留。</string>
+    <string name="hero_ready_stock_doze">將依 Android 原廠排程，約一小時後進入深度休眠。</string>
+
+    <string name="warn_not_thor">這不是 AYN Thor（%1$s），相關功能未在此裝置測試過。</string>
+    <string name="warn_untested_fw">未經測試的韌體版本（%1$s），修正項目可能無效或不再需要。</string>
+    <string name="warn_service_down">背景服務未在執行中。開啟 BetterSuspend 時會自動重啟；若持續出現，請將總開關關閉再重新開啟。</string>
+    <string name="warn_not_protected">尚未加入「遊戲助手」保留清單，系統清理背景時可能會中止 BetterSuspend。</string>
+    <string name="warn_standby_clean_protected">AYN 的「待機時清理處理程序」已開啟。休眠期間 BetterSuspend 會保護您的遊戲與指定維持執行的應用程式不被清理。</string>
+    <string name="warn_standby_clean_unprotected">AYN 的「待機時清理處理程序」已開啟。BetterSuspend 會保護您的遊戲與維持執行的應用程式，但自身尚未加入忽略清單，休眠中途仍可能被系統停止。</string>
+    <string name="warn_recompile_off">「阻擋閒置重編譯」目前關閉，僅使用淺度休眠：深度休眠會導致遊戲被關閉。</string>
+    <string name="warn_catchup_zero">若使用原廠補跑排程，實測中 Android 喚醒時曾關閉暫停中的遊戲。</string>
+
+    <!-- 休眠 -->
+    <string name="sleep_title">休眠</string>
+    <string name="sleep_subtitle">螢幕關閉後的電源與網路行為</string>
+    <string name="sleep_sec_deep">深度休眠</string>
+    <string name="sleep_force_doze">螢幕關閉時進入深度休眠</string>
+    <string name="sleep_force_doze_on">於下方設定的寬限期後開始。</string>
+    <string name="sleep_force_doze_off">關閉：依 Android 原廠排程，約一小時後才進入深度休眠。</string>
+    <string name="sleep_grace_period">寬限期</string>
+    <string name="sleep_grace_now">立即</string>
+    <string name="sleep_grace_subtitle">螢幕關閉後等待多久再觸發，避免誤按電源鍵時立刻執行。</string>
+    <string name="sleep_depth">休眠深度</string>
+    <string name="sleep_depth_deep">深度</string>
+    <string name="sleep_depth_light">淺度</string>
+    <string name="sleep_depth_subtitle">兩種模式都能保留遊戲。深度最省電；淺度較耗電，但允許應用程式每隔幾分鐘檢查一次背景工作。</string>
+    <string name="sleep_reforce">晃動喚醒後自動回睡</string>
+    <string name="sleep_reforce_sub">保險機制：若 Thor 休眠期間因晃動等原因自行離開深度休眠，會立即將其放回深度休眠，不會喚醒裝置或點亮螢幕。</string>
+
+    <string name="sleep_sec_while">休眠期間</string>
+    <string name="sleep_sec_while_footer">只有 BetterSuspend 主動修改的項目，才會於喚醒時自動還原。</string>
+    <string name="sleep_wifi">關閉 Wi-Fi</string>
+    <string name="sleep_wifi_sub">若原本有開啟無線偵錯，喚醒時也會一併重新開啟。</string>
+    <string name="sleep_bt">關閉藍牙</string>
+    <string name="sleep_bt_sub">休眠期間會暫時中斷手把與藍牙耳機連線。</string>
+    <string name="sleep_scan">關閉定位與背景掃描</string>
+    <string name="sleep_scan_sub">停用應用程式定位請求，以及 Android 即使關閉定位仍會執行的 Wi-Fi／藍牙掃描。</string>
+    <string name="sleep_gms">暫緩 Google Play 服務直到喚醒</string>
+    <string name="sleep_gms_sub">通常是最頻繁喚醒系統的背景服務；其通知與同步會延後到喚醒時才進行。</string>
+    <string name="sleep_saver">開啟省電模式</string>
+    <string name="sleep_saver_sub">會維持關閉深色主題切換，因為切換主題會導致開啟中的應用程式（含遊戲）重啟。</string>
+
+    <string name="sleep_sec_cond">僅在符合條件時執行</string>
+    <string name="sleep_sec_cond_footer">套用於休眠期間清單、暫停應用程式與同步功能；深度休眠本身不受限制。</string>
+    <string name="sleep_cond_not_charging">未在充電時</string>
+    <string name="sleep_cond_battery">電量低於或等於</string>
+    <string name="sleep_cond_battery_any">不限電量</string>
+    <string name="sleep_cond_saver">已開啟省電模式時</string>
+    <string name="sleep_cond_saver_conflict">無法與上方「開啟省電模式」同時使用，否則永遠不會觸發。</string>
+    <string name="sleep_cond_window">指定時段內</string>
+    <string name="sleep_cond_window_val">%1$s 至 %2$s</string>
+    <string name="sleep_cond_from">從 %1$s</string>
+    <string name="sleep_cond_to">至 %1$s</string>
+
+    <string name="sleep_sec_wake">喚醒時</string>
+    <string name="sleep_wake_summary">顯示休眠摘要</string>
+    <string name="sleep_wake_summary_sub">以通知顯示休眠時長、耗電量以及喚醒原因。</string>
+
+    <string name="sleep_sec_safety">安全保護</string>
+    <string name="sleep_sec_safety_footer">自動關機雖會關閉遊戲，但關機前會先還原 Wi-Fi 與各項系統設定，確保下次正常開機。</string>
+    <string name="sleep_warn_awake">無法休眠時發出警告</string>
+    <string name="sleep_warn_awake_sub">螢幕關閉後若有應用程式持續阻擋休眠達 5 分鐘，或休眠中耗電過快，將發出有聲通知（充電時不提示）。</string>
+    <string name="sleep_close_awake">關閉阻擋休眠的應用程式</string>
+    <string name="sleep_close_never">永不</string>
+    <string name="sleep_close_awake_sub">部分遊戲若持續播放音效會導致整晚無法休眠；強制關閉將遺失未儲存進度。絕不關閉：播放媒體中的應用程式、維持執行清單、內建應用程式，以及充電中任何程式。</string>
+    <string name="sleep_low_battery">電量過低時自動關機</string>
+    <string name="sleep_low_battery_sub">僅在休眠且未充電時生效，避免忘記關機導致電池完全耗盡。</string>
+
+    <!-- 闔蓋 -->
+    <string name="lid_title">闔蓋與底座</string>
+    <string name="lid_subtitle">Thor 掀蓋與外接螢幕行為</string>
+    <string name="lid_stat_lid">螢幕蓋</string>
+    <string name="lid_closed">已闔上</string>
+    <string name="lid_open">已開啟</string>
+    <string name="lid_stat_monitor">外接螢幕</string>
+    <string name="lid_connected">已連接</string>
+    <string name="lid_stat_charge_sep">充電分離</string>
+    <string name="lid_sec_lid">闔蓋行為</string>
+    <string name="lid_false_wake">闔蓋時誤喚醒自動回睡</string>
+    <string name="lid_false_wake_sub">若闔蓋狀態下因誤觸按鍵喚醒 Thor，會立即重新休眠，並保持關閉 Wi-Fi 等項目。</string>
+    <string name="lid_charge_sep">闔蓋時正常充電</string>
+    <string name="lid_charge_sep_sub">闔蓋熄屏時自動關閉充電分離讓電池充電，掀蓋開屏後再恢復原設定。</string>
+    <string name="lid_sec_docked">底座模式（已闔蓋且連接外接螢幕）</string>
+    <string name="lid_sec_docked_footer">連接外接螢幕時，闔蓋仍會保持喚醒運作，視為底座模式。</string>
+    <string name="lid_display_sleep">拔除外接螢幕時自動休眠</string>
+    <string name="lid_power_sleep">按電源鍵立即休眠</string>
+    <string name="lid_power_sleep_sub">僅於闔蓋連接外接螢幕的底座模式下生效。</string>
+    <string name="tag_experimental">實驗性</string>
+
+    <!-- 應用程式 -->
+    <string name="apps_title">應用程式</string>
+    <string name="apps_subtitle">Thor 休眠期間暫停指定背景應用程式</string>
+    <string name="apps_sec_any">自訂應用程式</string>
+    <string name="apps_sec_any_footer">深度休眠本身就會抑制一般應用程式；僅針對需要保持運作或特別耗電的項目使用此清單。</string>
+    <string name="apps_keep_title">休眠時維持執行</string>
+    <string name="apps_keep_sub">通知、下載與音樂播放等在休眠期間仍可繼續運作。</string>
+    <string name="apps_close_title">休眠時關閉</string>
+    <string name="apps_close_sub">Thor 休眠時關閉，之後開啟時再重新啟動。執行中的遊戲絕不會被關閉。</string>
+    <string name="apps_taken_in_close">已在「休眠時關閉」清單中</string>
+    <string name="apps_taken_in_keep">已在「休眠時維持執行」清單中</string>
+    <string name="apps_count_one">1 個應用程式</string>
+    <string name="apps_count_many">%1$d 個應用程式</string>
+    <string name="apps_search_placeholder">搜尋應用程式</string>
+    <string name="apps_sec_pause">休眠時暫停（整合支援）</string>
+    <string name="apps_sec_pause_footer">喚醒後會將每個應用程式恢復到原本的狀態。</string>
+    <string name="apps_not_installed">未安裝</string>
+    <string name="apps_installed">已安裝</string>
+    <string name="apps_setup_cd">設定說明</string>
+    <string name="apps_sec_sync">同步排程</string>
+    <string name="apps_sec_sync_empty">請先在上方開啟支援同步的應用程式。</string>
+    <string name="apps_sec_sync_footer">同步對象：%1$s。若 BetterSuspend 曾關閉 Wi-Fi，同步期間會暫時開啟。</string>
+    <string name="apps_sync_before">休眠前先同步</string>
+    <string name="apps_sync_before_sub">螢幕關閉後先讓同步完成再暫停該應用程式。</string>
+    <string name="apps_sync_after">喚醒後同步</string>
+    <string name="apps_sync_periodic">休眠期間定期同步</string>
+    <string name="apps_sync_periodic_sub">每 %1$d 小時短暫離開深度休眠進行同步。</string>
+    <string name="apps_sync_every">間隔時間</string>
+    <string name="apps_sync_runs_for">每次同步最長執行</string>
+    <string name="unit_h_short">小時</string>
+    <string name="unit_min_short">分鐘</string>
+
+    <!-- 統計與時間軸 -->
+    <string name="stats_title">統計</string>
+    <string name="stats_subtitle">闔蓋休眠達一小時以上且未充電的記錄</string>
+    <string name="stats_cpu_asleep">CPU 休眠率</string>
+    <string name="stats_of_sleep_time">佔休眠時間</string>
+    <string name="stats_tracked">累計追蹤</string>
+    <string name="stats_sleeps_count">%1$d 次休眠</string>
+    <string name="stats_empty">尚未記錄到休眠資料。開啟 BetterSuspend 後闔蓋即可開始統計。</string>
+    <string name="stats_sleeps_period">此期間的休眠記錄</string>
+    <string name="stats_clear_history">清除歷史記錄</string>
+    <string name="stats_clear_title">確定清除休眠歷史？</string>
+    <string name="stats_clear_text">平均耗電數據將歸零重新計算。</string>
+    <string name="stats_charged">已充電</string>
+    <string name="stats_charging">充電中</string>
+    <string name="stats_cpu_asleep_pct">CPU 休眠 %1$d%%</string>
+    <string name="stats_back_to_sleep_x">自動回睡 %1$d 次</string>
+
+    <string name="span_day">1 天</string>
+    <string name="span_3days">3 天</string>
+    <string name="span_week">1 週</string>
+    <string name="span_month">1 個月</string>
+    <string name="span_3months">3 個月</string>
+    <string name="timeline_title">時間軸</string>
+    <string name="timeline_earlier">較早</string>
+    <string name="timeline_later">較晚</string>
+    <string name="timeline_today">今天</string>
+    <string name="timeline_asleep">休眠</string>
+    <string name="timeline_screen_on">亮屏</string>
+    <string name="timeline_empty">此期間沒有記錄。</string>
+    <string name="timeline_hint_calendar">雙指縮放、左右滑動瀏覽時間，輕觸日期可開啟詳細內容。</string>
+    <string name="timeline_hint_band">雙指縮放、左右滑動瀏覽時間；輕觸區段看詳情，或輕觸日期展開。</string>
+    <string name="timeline_totals_used_fmt" formatted="false">，耗電 %.1f%%（%s %%/小時）</string>
+    <string name="timeline_used_fmt">耗電 %.1f%%</string>
+    <string name="timeline_rate_per_hour">每小時 %1$s %%</string>
+    <string name="timeline_sent_back_x">自動回睡 %1$d 次</string>
+    <string name="timeline_woke_x">喚醒 %1$d 次</string>
+    <string name="timeline_sleep_blocked_x">阻擋休眠 %1$d 次</string>
+    <string name="timeline_woken_by">喚醒來源：%1$s</string>
+    <string name="timeline_closed_asleep">休眠期間已關閉：%1$s</string>
+
+    <!-- 設定 -->
+    <string name="settings_title">設定</string>
+    <string name="settings_sec_protection">遊戲保護</string>
+    <string name="settings_sec_protection_footer">確保 Thor 在深度休眠時不會殺掉暫停中的遊戲。</string>
+    <string name="settings_block_recompile">阻擋閒置時應用程式重編譯</string>
+    <string name="settings_block_recompile_sub">進入深度休眠時，高通背景最佳化會重新編譯應用程式並佔用大量記憶體，導致遊戲被系統關閉；開啟後可阻擋此行為。</string>
+    <string name="settings_first_catchup">首次背景補跑延遲</string>
+    <string name="settings_stock">原廠預設</string>
+    <string name="settings_first_catchup_sub">休眠期間 Android 會定時短暫喚醒處理累積的背景工作，這個突發負載可能導致遊戲被關閉。原廠預設約一小時。</string>
+    <string name="settings_fw_guard">韌體更新後自動暫停</string>
+    <string name="settings_fw_guard_sub">修正機制與韌體版本相關；系統更新後將保持關閉深度休眠，直到您手動重新開啟。</string>
+    <string name="settings_start_at_boot">開機自動啟動</string>
+    <string name="settings_safe_from_ga">免於「遊戲助手」清理</string>
+    <string name="settings_safe_from_ga_sub">AYN 遊戲助手會清理背景程式；BetterSuspend 會將自身加入保留清單。</string>
+
+    <string name="settings_sec_root">Root 權限</string>
+    <string name="settings_root_how">BetterSuspend 取得 root 的方式</string>
+    <string name="settings_root_auto">自動</string>
+    <string name="settings_root_ayn">AYN 服務</string>
+    <string name="settings_root_shizuku">Shizuku</string>
+    <string name="settings_root_using">目前使用</string>
+    <string name="settings_root_nothing">無</string>
+    <string name="settings_root_shizuku_ungranted">Shizuku 正在執行，但尚未授權給 BetterSuspend。</string>
+    <string name="settings_root_shizuku_stopped">Shizuku 尚未啟動。</string>
+    <string name="settings_grant_shizuku">授予 Shizuku 權限</string>
+
+    <string name="settings_sec_updates">版本更新</string>
+    <string name="settings_check_updates">開啟時自動檢查更新</string>
+    <string name="settings_updates_obtainium">已透過 Obtainium 安裝並追蹤新版通知，BetterSuspend 不會重複跳出提示。</string>
+    <string name="settings_updates_sub">有新版本時顯示更新內容並提供下載安裝。</string>
+    <string name="settings_check_now">立即檢查</string>
+    <string name="settings_checking">檢查中…</string>
+    <string name="settings_up_to_date">已是最新版本（%1$s）</string>
+    <string name="settings_check_again">重新檢查</string>
+    <string name="settings_version_available">發現新版本 %1$s</string>
+    <string name="settings_download_install">下載並安裝</string>
+    <string name="settings_whats_new">更新內容</string>
+    <string name="settings_downloading">正在下載 %1$s…</string>
+
+    <string name="settings_sec_troubleshoot">疑難排解</string>
+    <string name="settings_activity_log">活動紀錄</string>
+    <string name="settings_activity_log_sub">BetterSuspend 執行的動作紀錄（最新在最前）</string>
+    <string name="settings_activity_empty">目前尚無紀錄。</string>
+    <string name="settings_copy_diag">複製診斷資訊</string>
+    <string name="settings_copy_diag_sub">包含設定、狀態與近期休眠記錄，供回報問題使用</string>
+    <string name="settings_revert">將全部設定還原為原廠狀態</string>
+    <string name="settings_revert_sub">關閉功能並還原所有已調整的 Thor 系統設定</string>
+    <string name="settings_revert_confirm">還原</string>
+    <string name="settings_revert_title">確定還原全部設定？</string>
+    <string name="settings_revert_text">BetterSuspend 將關閉運作，並把所有修改過的系統設定恢復為 Thor 出廠預設值。</string>
+
+    <string name="settings_sec_about">關於</string>
+    <string name="settings_about_sub">MIT 授權 · github.com/acrylicus/BetterSuspend</string>
+    <string name="settings_grace_sub">可在「休眠」分頁調整</string>
+
+    <!-- 更新對話框 -->
+    <string name="update_title">有可用更新</string>
+    <string name="update_whats_new_in">%1$s 更新內容</string>
+    <string name="update_downloading">下載中…</string>
+    <string name="update_skip">略過此版本</string>
+    <string name="update_later">稍後</string>
+    <string name="update_action">更新</string>
+
+    <!-- 背景服務 -->
+    <string name="notif_channel_status">執行狀態</string>
+    <string name="notif_channel_summary">每次休眠摘要</string>
+    <string name="notif_channel_alert">無法休眠或電量快速消耗警告</string>
+    <string name="notif_starting">啟動中</string>
+    <string name="notif_active">運作中</string>
+</resources>
