@@ -55,11 +55,11 @@ class SuspendService : Service() {
         super.onCreate()
         running = true
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Status", NotificationManager.IMPORTANCE_MIN))
-        nm.createNotificationChannel(NotificationChannel(Engine.SUMMARY_CHANNEL, "After each sleep", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.notif_channel_status), NotificationManager.IMPORTANCE_MIN))
+        nm.createNotificationChannel(NotificationChannel(Engine.SUMMARY_CHANNEL, getString(R.string.notif_channel_summary), NotificationManager.IMPORTANCE_LOW))
         // with a sound: an app keeping the Thor awake drains it for as long as nobody notices
-        nm.createNotificationChannel(NotificationChannel(Engine.ALERT_CHANNEL, "Can't sleep, or draining fast", NotificationManager.IMPORTANCE_DEFAULT))
-        startForeground(1, notification("Starting"))
+        nm.createNotificationChannel(NotificationChannel(Engine.ALERT_CHANNEL, getString(R.string.notif_channel_alert), NotificationManager.IMPORTANCE_DEFAULT))
+        startForeground(1, notification(getString(R.string.notif_starting)))
         engine = Engine(this) { report(it) }
         registerReceiver(receiver, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -99,14 +99,14 @@ class SuspendService : Service() {
 
     private fun report(error: String) {
         Store.of(this).lastError = error
-        getSystemService(NotificationManager::class.java).notify(1, notification(error.ifEmpty { "Active" }))
+        getSystemService(NotificationManager::class.java).notify(1, notification(error.ifEmpty { getString(R.string.notif_active) }))
     }
 
     private fun notification(text: String): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("BetterSuspend")
+            .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)

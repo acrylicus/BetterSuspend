@@ -32,7 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.acrylicus.bettersuspend.R
 import io.github.acrylicus.bettersuspend.data.Session
 import io.github.acrylicus.bettersuspend.data.Sessions
 import java.text.SimpleDateFormat
@@ -52,13 +54,13 @@ fun StatsScreen(model: Model) {
     val avg = Sessions.averageRate(sessions)
     val deep = usable.mapNotNull { it.deepSleepPct }.takeIf { it.isNotEmpty() }?.average()
 
-    Page("Stats", "Lid-closed sleeps of an hour or more, without charging") {
+    Page(stringResource(R.string.stats_title), stringResource(R.string.stats_subtitle)) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile("Average drain", avg?.let { "%.2f %%/h".format(it) } ?: "—", Modifier.weight(1f))
-                StatTile("Full-charge standby", avg?.takeIf { it > 0 }?.let { "≈ " + hours(100 / it) } ?: "—", Modifier.weight(1f))
-                StatTile("CPU asleep", deep?.let { "%.0f%%".format(it) } ?: "—", Modifier.weight(1f), note = "of sleep time")
-                StatTile("Tracked", hours(usable.sumOf { it.hours }), Modifier.weight(1f), note = "${usable.size} sleeps")
+                StatTile(stringResource(R.string.home_avg_drain), avg?.let { stringResource(R.string.home_pct_h_fmt).format(it) } ?: "—", Modifier.weight(1f))
+                StatTile(stringResource(R.string.home_full_standby), avg?.takeIf { it > 0 }?.let { "≈ " + hours(100 / it) } ?: "—", Modifier.weight(1f))
+                StatTile(stringResource(R.string.stats_cpu_asleep), deep?.let { "%.0f%%".format(it) } ?: "—", Modifier.weight(1f), note = stringResource(R.string.stats_of_sleep_time))
+                StatTile(stringResource(R.string.stats_tracked), hours(usable.sumOf { it.hours }), Modifier.weight(1f), note = stringResource(R.string.stats_sleeps_count, usable.size))
             }
         }
         if (sessions.isNotEmpty() || awake.isNotEmpty()) item {
@@ -66,9 +68,9 @@ fun StatsScreen(model: Model) {
         }
         val shown = sessions.filter { window.contains(it) }
         if (sessions.isEmpty()) item {
-            Notice("No sleeps recorded yet. Close the lid with BetterSuspend on and they'll show up here.", Icons.Outlined.Info)
+            Notice(stringResource(R.string.stats_empty), Icons.Outlined.Info)
         } else if (shown.isNotEmpty()) item {
-            Section("Sleeps in this period") {
+            Section(stringResource(R.string.stats_sleeps_period)) {
                 shown.take(60).forEachIndexed { i, s ->
                     if (i > 0) RowDivider()
                     SessionRow(s)
@@ -77,16 +79,16 @@ fun StatsScreen(model: Model) {
         }
         if (sessions.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { confirm = true }) { Text("Clear history") }
+                TextButton(onClick = { confirm = true }) { Text(stringResource(R.string.stats_clear_history)) }
             }
         }
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
-        confirmButton = { TextButton(onClick = { model.clearSessions(); confirm = false }) { Text("Clear") } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-        title = { Text("Clear sleep history?") },
-        text = { Text("The averages start again from zero.") }
+        confirmButton = { TextButton(onClick = { model.clearSessions(); confirm = false }) { Text(stringResource(R.string.action_clear)) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.action_cancel)) } },
+        title = { Text(stringResource(R.string.stats_clear_title)) },
+        text = { Text(stringResource(R.string.stats_clear_text)) }
     )
 }
 
@@ -99,17 +101,17 @@ private fun SessionRow(s: Session) {
             Text(
                 listOfNotNull(
                     hours(s.hours),
-                    if (s.charged) "charged" else "%.0f mAh".format(s.usedMah),
-                    s.deepSleepPct?.let { "CPU asleep $it%" },
-                    s.reforces.takeIf { it > 0 }?.let { "back to sleep $it×" },
+                    if (s.charged) stringResource(R.string.stats_charged) else "%.0f mAh".format(s.usedMah),
+                    s.deepSleepPct?.let { stringResource(R.string.stats_cpu_asleep_pct, it) },
+                    s.reforces.takeIf { it > 0 }?.let { stringResource(R.string.stats_back_to_sleep_x, it) },
                 ).joinToString("  ·  "),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Spacer(Modifier.width(12.dp))
         when {
-            s.charged -> Tag("Charging")
-            s.pctPerHour != null -> Text("%.2f %%/h".format(s.pctPerHour), style = MaterialTheme.typography.titleMedium)
+            s.charged -> Tag(stringResource(R.string.stats_charging))
+            s.pctPerHour != null -> Text(stringResource(R.string.home_pct_h_fmt).format(s.pctPerHour), style = MaterialTheme.typography.titleMedium)
             else -> Text("—", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

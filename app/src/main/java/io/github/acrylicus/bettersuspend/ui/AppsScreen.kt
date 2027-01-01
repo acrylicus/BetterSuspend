@@ -35,8 +35,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import io.github.acrylicus.bettersuspend.R
 import io.github.acrylicus.bettersuspend.sleep.AppIntegration
 import io.github.acrylicus.bettersuspend.sleep.Apps
 import io.github.acrylicus.bettersuspend.sleep.RaOfflineProxy
@@ -50,10 +52,10 @@ fun AppsScreen(model: Model) {
     val list = remember(status) { Apps.all.map { it to it.installed(c) } }
     val syncers = list.filter { (a, pkg) -> a.syncs && a.id in cfg.apps && pkg != null }
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    Page("Apps", "Pause background apps while the Thor sleeps") {
+    Page(stringResource(R.string.apps_title), stringResource(R.string.apps_subtitle)) {
         item { AnyAppSection(model) }
         item {
-            Section("Pause while asleep", footer = "Each app is put back exactly as it was on wake.") {
+            Section(stringResource(R.string.apps_sec_pause), footer = stringResource(R.string.apps_sec_pause_footer)) {
                 list.sortedBy { it.second == null }.forEachIndexed { i, (a, pkg) ->
                     if (i > 0) RowDivider()
                     AppRow(a, pkg, a.id in cfg.apps) { on ->
@@ -66,20 +68,20 @@ fun AppsScreen(model: Model) {
             }
         }
         item {
-            Section("Sync", footer = if (syncers.isEmpty()) "Turn on a sync app above to use these." else
-                "Syncs: ${syncers.joinToString { it.first.label }}. Wi-Fi comes back for the sync if BetterSuspend turned it off.") {
+            Section(stringResource(R.string.apps_sec_sync), footer = if (syncers.isEmpty()) stringResource(R.string.apps_sec_sync_empty) else
+                stringResource(R.string.apps_sec_sync_footer, syncers.joinToString { it.first.label })) {
                 val on = syncers.isNotEmpty()
-                SwitchRow("Sync before sleeping", cfg.syncBefore, { model.set("sync_before", it) }, Icons.Outlined.SyncLock,
-                    "Lets them finish a sync after the screen turns off, then pauses them.", enabled = on)
+                SwitchRow(stringResource(R.string.apps_sync_before), cfg.syncBefore, { model.set("sync_before", it) }, Icons.Outlined.SyncLock,
+                    stringResource(R.string.apps_sync_before_sub), enabled = on)
                 RowDivider()
-                SwitchRow("Sync after waking", cfg.syncAfter, { model.set("sync_after", it) }, Icons.Outlined.Sync, enabled = on)
+                SwitchRow(stringResource(R.string.apps_sync_after), cfg.syncAfter, { model.set("sync_after", it) }, Icons.Outlined.Sync, enabled = on)
                 RowDivider()
-                SwitchRow("Sync while asleep", cfg.syncPeriodic, { model.set("sync_periodic", it) }, Icons.Outlined.Update,
-                    "Every ${cfg.syncEveryH} h, leaves deep sleep briefly to sync.", enabled = on)
-                if (cfg.syncPeriodic && on) NumberSlider("Every", cfg.syncEveryH, 1..24, "h") { model.set("sync_every_h", it) }
+                SwitchRow(stringResource(R.string.apps_sync_periodic), cfg.syncPeriodic, { model.set("sync_periodic", it) }, Icons.Outlined.Update,
+                    stringResource(R.string.apps_sync_periodic_sub, cfg.syncEveryH), enabled = on)
+                if (cfg.syncPeriodic && on) NumberSlider(stringResource(R.string.apps_sync_every), cfg.syncEveryH, 1..24, stringResource(R.string.unit_h_short)) { model.set("sync_every_h", it) }
                 if (on && (cfg.syncBefore || cfg.syncAfter || cfg.syncPeriodic)) {
                     RowDivider()
-                    NumberSlider("Each sync runs for", cfg.syncMinutes, 1..30, "min") { model.set("sync_minutes", it) }
+                    NumberSlider(stringResource(R.string.apps_sync_runs_for), cfg.syncMinutes, 1..30, stringResource(R.string.unit_min_short)) { model.set("sync_minutes", it) }
                 }
             }
         }
@@ -97,10 +99,10 @@ private fun AppRow(a: AppIntegration, pkg: String?, on: Boolean, onChange: (Bool
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(a.label, style = MaterialTheme.typography.bodyLarge)
-                Text(if (pkg == null) "Not installed" else "Installed" + (a.version(c)?.let { " · $it" } ?: ""),
+                Text(if (pkg == null) stringResource(R.string.apps_not_installed) else stringResource(R.string.apps_installed) + (a.version(c)?.let { " · $it" } ?: ""),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, "Setup", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, stringResource(R.string.apps_setup_cd), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(12.dp))
             Switch(on && pkg != null, onChange, enabled = pkg != null)
         }

@@ -40,18 +40,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
+import io.github.acrylicus.bettersuspend.R
 import io.github.acrylicus.bettersuspend.sleep.InstalledApps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class AppList(val key: String, val title: String, val other: String) {
-    Keep("allow_apps", "Keep running while asleep", "close_apps"),
-    Close("close_apps", "Close while asleep", "allow_apps"),
+private enum class AppList(val key: String, @StringRes val titleRes: Int, val other: String) {
+    Keep("allow_apps", R.string.apps_keep_title, "close_apps"),
+    Close("close_apps", R.string.apps_close_title, "allow_apps"),
 }
 
 /** The Apps tab's "Any app" section: two hand-picked lists of installed apps. */
@@ -59,22 +62,28 @@ private enum class AppList(val key: String, val title: String, val other: String
 fun AnyAppSection(model: Model) {
     val cfg by model.config.collectAsState()
     var open by remember { mutableStateOf<AppList?>(null) }
-    Section("Any app", footer = "Deep sleep already holds back ordinary apps. Use these for the few that need to keep going, or that drain the battery anyway.") {
-        InfoRow("Keep running while asleep", count(cfg.allowApps.size), Icons.Outlined.NotificationsActive,
-            "Notifications, downloads and music keep working for these.") { open = AppList.Keep }
+    Section(stringResource(R.string.apps_sec_any), footer = stringResource(R.string.apps_sec_any_footer)) {
+        InfoRow(stringResource(R.string.apps_keep_title), appCountText(cfg.allowApps.size), Icons.Outlined.NotificationsActive,
+            stringResource(R.string.apps_keep_sub)) { open = AppList.Keep }
         RowDivider()
-        InfoRow("Close while asleep", count(cfg.closeApps.size), Icons.Outlined.Block,
-            "Closed when the Thor sleeps, and started again when you open them. Your game is never closed.") { open = AppList.Close }
+        InfoRow(stringResource(R.string.apps_close_title), appCountText(cfg.closeApps.size), Icons.Outlined.Block,
+            stringResource(R.string.apps_close_sub)) { open = AppList.Close }
     }
     open?.let { list ->
         val chosen = if (list == AppList.Keep) cfg.allowApps else cfg.closeApps
         val taken = if (list == AppList.Keep) cfg.closeApps else cfg.allowApps
-        AppPickerDialog(list.title, chosen, taken, takenNote = if (list == AppList.Keep) "In Close while asleep" else "In Keep running while asleep",
+        AppPickerDialog(stringResource(list.titleRes), chosen, taken,
+            takenNote = stringResource(if (list == AppList.Keep) R.string.apps_taken_in_close else R.string.apps_taken_in_keep),
             onDone = { model.set(list.key, it); open = null }, onCancel = { open = null })
     }
 }
 
-private fun count(n: Int) = when (n) { 0 -> "None"; 1 -> "1 app"; else -> "$n apps" }
+@Composable
+private fun appCountText(n: Int) = when (n) {
+    0 -> stringResource(R.string.common_none)
+    1 -> stringResource(R.string.apps_count_one)
+    else -> stringResource(R.string.apps_count_many, n)
+}
 
 @Composable
 private fun AppPickerDialog(
@@ -91,7 +100,7 @@ private fun AppPickerDialog(
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(title, style = MaterialTheme.typography.headlineSmall)
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
-                    leadingIcon = { Icon(Icons.Outlined.Search, null) }, placeholder = { Text("Search apps") })
+                    leadingIcon = { Icon(Icons.Outlined.Search, null) }, placeholder = { Text(stringResource(R.string.apps_search_placeholder)) })
                 Box(Modifier.fillMaxWidth().weight(1f)) {  // the list takes what's left, so the buttons always show
                     val list = apps
                     if (list == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -119,9 +128,9 @@ private fun AppPickerDialog(
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onCancel) { Text("Cancel") }
+                    TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = { onDone(picked) }) { Text("Done") }
+                    Button(onClick = { onDone(picked) }) { Text(stringResource(R.string.action_done)) }
                 }
             }
         }

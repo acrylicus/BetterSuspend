@@ -1,5 +1,7 @@
 # BetterSuspend
 
+[English](./README.md) · [繁體中文 (台灣)](./README.zh-TW.md)
+
 Lets an AYN Thor sleep properly with the lid closed, without Android killing the game you left open.
 
 ![Battery used per hour while asleep with a game suspended](docs/battery.png)

@@ -1,3 +1,312 @@
 <resources>
     <string name="app_name">BetterSuspend</string>
+
+    <!-- Tabs -->
+    <string name="tab_home">Home</string>
+    <string name="tab_sleep">Sleep</string>
+    <string name="tab_lid">Lid</string>
+    <string name="tab_apps">Apps</string>
+    <string name="tab_stats">Stats</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Welcome & Setup -->
+    <string name="welcome_subtitle">Close the lid, and the Thor sleeps properly without killing the game you left open.</string>
+    <string name="welcome_bullet_1">Deep sleep a few seconds after the lid closes: days of standby instead of about one day.</string>
+    <string name="welcome_bullet_2">Wi-Fi, Bluetooth and background apps can pause while it sleeps, and come back on wake.</string>
+    <string name="welcome_bullet_3">Uses the Thor\'s own root service. Switching it off puts everything back to stock.</string>
+    <string name="welcome_ack_title">I understand, and I use this at my own risk</string>
+    <string name="welcome_ack_subtitle">It changes Android system settings with root access. It has been tested on one Thor (firmware 1.0.0.377). It can\'t damage the device.</string>
+    <string name="action_continue">Continue</string>
+
+    <string name="setup_title">How do you want to set it up?</string>
+    <string name="setup_recommended_title">Use recommended settings</string>
+    <string name="setup_recommended_desc">I don\'t care, I just want the best possible battery while asleep.</string>
+    <string name="setup_configure_title">Configure BetterSuspend</string>
+    <string name="setup_configure_desc">I want to set this up in a certain way.</string>
+    <string name="setup_note">Recommended turns on deep sleep (your game stays open), turns Wi-Fi, Bluetooth, location and scanning off and Battery Saver on while it sleeps, sends it back to sleep if it wakes under a closed lid, and pauses supported apps. Everything is put back when it wakes. You can change any of it later.</string>
+
+    <!-- Common -->
+    <string name="action_cancel">Cancel</string>
+    <string name="action_done">Done</string>
+    <string name="action_close">Close</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_change">Change</string>
+    <string name="action_try_again">Try again</string>
+    <string name="common_yes">Yes</string>
+    <string name="common_no">No</string>
+    <string name="common_on">On</string>
+    <string name="common_off">Off</string>
+    <string name="common_none">None</string>
+    <string name="unit_hours_fmt">%.1f h</string>
+    <string name="unit_days_fmt">%.1f days</string>
+    <string name="unit_min_fmt">%.0f min</string>
+    <string name="unit_s_int">%1$d s</string>
+    <string name="unit_min_int">%1$d min</string>
+    <string name="unit_h_int">%1$d h</string>
+    <string name="grace_moment">a moment</string>
+    <string name="grace_seconds">%1$d seconds</string>
+    <string name="grace_minute">1 minute</string>
+    <string name="grace_minutes">%1$d minutes</string>
+
+    <!-- Home -->
+    <string name="home_last_sleep">Last sleep</string>
+    <string name="home_pct_per_hour_fmt">%.2f %% an hour</string>
+    <string name="home_avg_drain">Average drain</string>
+    <string name="home_pct_h_fmt">%.2f %%/h</string>
+    <string name="home_lid_closed_note">lid closed</string>
+    <string name="home_full_standby">Full-charge standby</string>
+    <string name="home_at_that_rate">at that rate</string>
+    <string name="home_while_asleep">While asleep</string>
+    <string name="home_chip_wifi_off">Wi-Fi off</string>
+    <string name="home_chip_bt_off">Bluetooth off</string>
+    <string name="home_chip_saver">Battery Saver</string>
+    <string name="home_chip_location_off">Location off</string>
+    <string name="home_chip_gms">Play services held</string>
+    <string name="home_chip_apps_paused_one">1 app paused</string>
+    <string name="home_chip_apps_paused_many">%1$d apps paused</string>
+    <string name="home_chip_apps_closed">%1$d closed</string>
+    <string name="home_chip_apps_kept">%1$d kept running</string>
+    <string name="home_only_deep_sleep">Only deep sleep. Wi-Fi, Bluetooth and apps are left as they are.</string>
+    <string name="home_deep_sleep_plus">Deep sleep, plus:</string>
+
+    <string name="hero_checking_title">Checking…</string>
+    <string name="hero_checking_text">Looking for root access.</string>
+    <string name="hero_needs_root_title">Needs root access</string>
+    <string name="hero_root_default_problem">The Thor\'s built-in root service didn\'t answer.</string>
+    <string name="hero_root_shizuku_hint">Or start Shizuku and allow BetterSuspend (Settings › Root access).</string>
+    <string name="hero_needs_attention">Needs attention</string>
+    <string name="hero_could_not_enable">Couldn\'t switch on</string>
+    <string name="hero_off_title">Off</string>
+    <string name="hero_off_text">The Thor sleeps the stock way, with no deep sleep.</string>
+    <string name="hero_ready_title">Ready</string>
+    <string name="hero_ready_force_doze">Close the lid: deep sleep starts after %1$s, and your game stays put.</string>
+    <string name="hero_ready_stock_doze">Deep sleep starts on Android\'s own schedule, after about an hour.</string>
+
+    <string name="warn_not_thor">This isn\'t an AYN Thor (%1$s). Nothing here has been tested on it.</string>
+    <string name="warn_untested_fw">Untested firmware (%1$s). The fixes may not work, or may not be needed.</string>
+    <string name="warn_service_down">The background service isn\'t running. It restarts when you open BetterSuspend; if this stays, switch it off and on.</string>
+    <string name="warn_not_protected">Not yet on Game Assistant\'s keep list, so its app cleaning could stop BetterSuspend.</string>
+    <string name="warn_standby_clean_protected">AYN\'s \"Clean process when standby\" is on. While the Thor sleeps, BetterSuspend keeps your game and the apps you keep running out of it.</string>
+    <string name="warn_standby_clean_unprotected">AYN\'s \"Clean process when standby\" is on. While the Thor sleeps, BetterSuspend keeps your game and the apps you keep running out of it, but isn\'t on its ignore list itself yet, so it could be stopped mid-sleep.</string>
+    <string name="warn_recompile_off">The recompile block is off, so only light sleep is used: deep sleep would close your game.</string>
+    <string name="warn_catchup_zero">With Stock catch-up, Android\'s wake-ups have closed suspended games in testing.</string>
+
+    <!-- Sleep -->
+    <string name="sleep_title">Sleep</string>
+    <string name="sleep_subtitle">What happens when the screen turns off</string>
+    <string name="sleep_sec_deep">Deep sleep</string>
+    <string name="sleep_force_doze">Deep sleep when the screen turns off</string>
+    <string name="sleep_force_doze_on">Starts after the grace period below.</string>
+    <string name="sleep_force_doze_off">Off: Android starts deep sleep on its own, after about an hour.</string>
+    <string name="sleep_grace_period">Grace period</string>
+    <string name="sleep_grace_now">Now</string>
+    <string name="sleep_grace_subtitle">How long to wait after the screen turns off. Avoids acting on a quick tap of Power.</string>
+    <string name="sleep_depth">Depth</string>
+    <string name="sleep_depth_deep">Deep</string>
+    <string name="sleep_depth_light">Light</string>
+    <string name="sleep_depth_subtitle">Your game stays open with either. Deep saves the most battery. Light saves less and lets apps check in every few minutes.</string>
+    <string name="sleep_reforce">Back to sleep after movement</string>
+    <string name="sleep_reforce_sub">A backup: if Android leaves deep sleep on its own while the Thor sleeps (movement can do that), this puts it straight back. It never wakes the Thor or turns the screen on.</string>
+
+    <string name="sleep_sec_while">While asleep</string>
+    <string name="sleep_sec_while_footer">Each one is put back on wake, only if BetterSuspend changed it.</string>
+    <string name="sleep_wifi">Turn off Wi-Fi</string>
+    <string name="sleep_wifi_sub">Wireless debugging is switched back on too, if it was on.</string>
+    <string name="sleep_bt">Turn off Bluetooth</string>
+    <string name="sleep_bt_sub">Controllers and headphones disconnect while it sleeps.</string>
+    <string name="sleep_scan">Turn off location and scanning</string>
+    <string name="sleep_scan_sub">Apps\' location requests, and the Wi-Fi and Bluetooth scanning Android keeps doing even with them off.</string>
+    <string name="sleep_gms">Hold Google Play services until wake</string>
+    <string name="sleep_gms_sub">Usually the busiest background waker. Its notifications and syncs arrive when it wakes instead.</string>
+    <string name="sleep_saver">Turn on Battery Saver</string>
+    <string name="sleep_saver_sub">Its dark theme stays off: switching themes restarts open apps, including your game.</string>
+
+    <string name="sleep_sec_cond">Only do these when</string>
+    <string name="sleep_sec_cond_footer">Applies to the while-asleep list, paused apps and syncs. Deep sleep always runs.</string>
+    <string name="sleep_cond_not_charging">Not charging</string>
+    <string name="sleep_cond_battery">Battery at or below</string>
+    <string name="sleep_cond_battery_any">Any level</string>
+    <string name="sleep_cond_saver">Battery Saver is already on</string>
+    <string name="sleep_cond_saver_conflict">Not with \"Turn on Battery Saver\" above: it would never turn on.</string>
+    <string name="sleep_cond_window">Within a time window</string>
+    <string name="sleep_cond_window_val">%1$s to %2$s</string>
+    <string name="sleep_cond_from">From %1$s</string>
+    <string name="sleep_cond_to">To %1$s</string>
+
+    <string name="sleep_sec_wake">When it wakes</string>
+    <string name="sleep_wake_summary">Show a summary</string>
+    <string name="sleep_wake_summary_sub">How long it slept, battery used and what woke it, in a notification.</string>
+
+    <string name="sleep_sec_safety">Safety</string>
+    <string name="sleep_sec_safety_footer">Powering off closes the game, but Wi-Fi and everything else is put back first, so the Thor starts up normally.</string>
+    <string name="sleep_warn_awake">Warn when the Thor can\'t sleep</string>
+    <string name="sleep_warn_awake_sub">A notification with a sound when an app keeps the Thor awake for 5 minutes with the screen off, or the battery goes fast while asleep. Not while charging.</string>
+    <string name="sleep_close_awake">Close an app that keeps the Thor awake</string>
+    <string name="sleep_close_never">Never</string>
+    <string name="sleep_close_awake_sub">A game that leaves its sound running stops the Thor sleeping all night. Closing it loses anything unsaved. Never closed: apps playing media, apps you keep running, apps that came with the Thor, and anything while charging.</string>
+    <string name="sleep_low_battery">Power off when the battery runs low</string>
+    <string name="sleep_low_battery_sub">Only while asleep and not charging. Stops a forgotten Thor running down to empty.</string>
+
+    <!-- Lid -->
+    <string name="lid_title">Lid &amp; dock</string>
+    <string name="lid_subtitle">Clamshell behaviour for the Thor</string>
+    <string name="lid_stat_lid">Lid</string>
+    <string name="lid_closed">Closed</string>
+    <string name="lid_open">Open</string>
+    <string name="lid_stat_monitor">Monitor</string>
+    <string name="lid_connected">Connected</string>
+    <string name="lid_stat_charge_sep">Charging Separation</string>
+    <string name="lid_sec_lid">Lid</string>
+    <string name="lid_false_wake">Stay asleep under a closed lid</string>
+    <string name="lid_false_wake_sub">If a button press wakes the Thor while the lid is shut, it goes straight back to sleep, and Wi-Fi and the rest stay off.</string>
+    <string name="lid_charge_sep">Charge normally with the lid closed</string>
+    <string name="lid_charge_sep_sub">When the screen goes off with the lid closed, Charging Separation turns off so the battery charges. It comes back on once the lid is open.</string>
+    <string name="lid_sec_docked">Docked (lid closed, monitor connected)</string>
+    <string name="lid_sec_docked_footer">With a monitor attached the Thor stays awake with the lid shut; that\'s treated as docked use.</string>
+    <string name="lid_display_sleep">Sleep when the monitor is unplugged</string>
+    <string name="lid_power_sleep">Power button puts it to sleep</string>
+    <string name="lid_power_sleep_sub">While docked with the lid closed.</string>
+    <string name="tag_experimental">Experimental</string>
+
+    <!-- Apps -->
+    <string name="apps_title">Apps</string>
+    <string name="apps_subtitle">Pause background apps while the Thor sleeps</string>
+    <string name="apps_sec_any">Any app</string>
+    <string name="apps_sec_any_footer">Deep sleep already holds back ordinary apps. Use these for the few that need to keep going, or that drain the battery anyway.</string>
+    <string name="apps_keep_title">Keep running while asleep</string>
+    <string name="apps_keep_sub">Notifications, downloads and music keep working for these.</string>
+    <string name="apps_close_title">Close while asleep</string>
+    <string name="apps_close_sub">Closed when the Thor sleeps, and started again when you open them. Your game is never closed.</string>
+    <string name="apps_taken_in_close">In Close while asleep</string>
+    <string name="apps_taken_in_keep">In Keep running while asleep</string>
+    <string name="apps_count_one">1 app</string>
+    <string name="apps_count_many">%1$d apps</string>
+    <string name="apps_search_placeholder">Search apps</string>
+    <string name="apps_sec_pause">Pause while asleep</string>
+    <string name="apps_sec_pause_footer">Each app is put back exactly as it was on wake.</string>
+    <string name="apps_not_installed">Not installed</string>
+    <string name="apps_installed">Installed</string>
+    <string name="apps_setup_cd">Setup</string>
+    <string name="apps_sec_sync">Sync</string>
+    <string name="apps_sec_sync_empty">Turn on a sync app above to use these.</string>
+    <string name="apps_sec_sync_footer">Syncs: %1$s. Wi-Fi comes back for the sync if BetterSuspend turned it off.</string>
+    <string name="apps_sync_before">Sync before sleeping</string>
+    <string name="apps_sync_before_sub">Lets them finish a sync after the screen turns off, then pauses them.</string>
+    <string name="apps_sync_after">Sync after waking</string>
+    <string name="apps_sync_periodic">Sync while asleep</string>
+    <string name="apps_sync_periodic_sub">Every %1$d h, leaves deep sleep briefly to sync.</string>
+    <string name="apps_sync_every">Every</string>
+    <string name="apps_sync_runs_for">Each sync runs for</string>
+    <string name="unit_h_short">h</string>
+    <string name="unit_min_short">min</string>
+
+    <!-- Stats & Timeline -->
+    <string name="stats_title">Stats</string>
+    <string name="stats_subtitle">Lid-closed sleeps of an hour or more, without charging</string>
+    <string name="stats_cpu_asleep">CPU asleep</string>
+    <string name="stats_of_sleep_time">of sleep time</string>
+    <string name="stats_tracked">Tracked</string>
+    <string name="stats_sleeps_count">%1$d sleeps</string>
+    <string name="stats_empty">No sleeps recorded yet. Close the lid with BetterSuspend on and they\'ll show up here.</string>
+    <string name="stats_sleeps_period">Sleeps in this period</string>
+    <string name="stats_clear_history">Clear history</string>
+    <string name="stats_clear_title">Clear sleep history?</string>
+    <string name="stats_clear_text">The averages start again from zero.</string>
+    <string name="stats_charged">charged</string>
+    <string name="stats_charging">Charging</string>
+    <string name="stats_cpu_asleep_pct">CPU asleep %1$d%%</string>
+    <string name="stats_back_to_sleep_x">back to sleep %1$d×</string>
+
+    <string name="span_day">Day</string>
+    <string name="span_3days">3 days</string>
+    <string name="span_week">Week</string>
+    <string name="span_month">Month</string>
+    <string name="span_3months">3 months</string>
+    <string name="timeline_title">Timeline</string>
+    <string name="timeline_earlier">Earlier</string>
+    <string name="timeline_later">Later</string>
+    <string name="timeline_today">Today</string>
+    <string name="timeline_asleep">Asleep</string>
+    <string name="timeline_screen_on">Screen on</string>
+    <string name="timeline_empty">Nothing recorded in this period.</string>
+    <string name="timeline_hint_calendar">Pinch to zoom, swipe to move through time, tap a day to open it.</string>
+    <string name="timeline_hint_band">Pinch to zoom, swipe to move through time. Tap a band for details, or a day to open it.</string>
+    <string name="timeline_totals_used_fmt" formatted="false">, %.1f%% used (%s %%/h)</string>
+    <string name="timeline_used_fmt">%.1f%% used</string>
+    <string name="timeline_rate_per_hour">%1$s %% per hour</string>
+    <string name="timeline_sent_back_x">sent back to sleep %1$d×</string>
+    <string name="timeline_woke_x">Woke %1$d×</string>
+    <string name="timeline_sleep_blocked_x">sleep blocked %1$d×</string>
+    <string name="timeline_woken_by">Woken by: %1$s</string>
+    <string name="timeline_closed_asleep">Closed while asleep: %1$s</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_sec_protection">Protection</string>
+    <string name="settings_sec_protection_footer">These keep a suspended game alive in deep sleep on the Thor.</string>
+    <string name="settings_block_recompile">Block the idle-time app recompile</string>
+    <string name="settings_block_recompile_sub">When deep sleep starts, Qualcomm\'s software recompiles apps, and the memory that takes closes a suspended game. This stops it.</string>
+    <string name="settings_first_catchup">First catch-up after</string>
+    <string name="settings_stock">Stock</string>
+    <string name="settings_first_catchup_sub">While asleep, Android wakes now and then to run everything it held back, and that rush can close your game. This sets when the first one comes. Stock is about an hour.</string>
+    <string name="settings_fw_guard">Pause after a firmware update</string>
+    <string name="settings_fw_guard_sub">The fixes depend on this firmware. After an update, deep sleep stays off until you switch it on again.</string>
+    <string name="settings_start_at_boot">Start at boot</string>
+    <string name="settings_safe_from_ga">Safe from Game Assistant\'s cleaning</string>
+    <string name="settings_safe_from_ga_sub">AYN\'s Game Assistant stops background apps; BetterSuspend adds itself to its keep list.</string>
+
+    <string name="settings_sec_root">Root access</string>
+    <string name="settings_root_how">How BetterSuspend gets root</string>
+    <string name="settings_root_auto">Automatic</string>
+    <string name="settings_root_ayn">AYN service</string>
+    <string name="settings_root_shizuku">Shizuku</string>
+    <string name="settings_root_using">Now using</string>
+    <string name="settings_root_nothing">Nothing</string>
+    <string name="settings_root_shizuku_ungranted">Shizuku is running but hasn\'t been granted to BetterSuspend.</string>
+    <string name="settings_root_shizuku_stopped">Shizuku isn\'t running.</string>
+    <string name="settings_grant_shizuku">Grant Shizuku access</string>
+
+    <string name="settings_sec_updates">Updates</string>
+    <string name="settings_check_updates">Check for updates when opened</string>
+    <string name="settings_updates_obtainium">Installed with Obtainium, which tells you about new versions; BetterSuspend won\'t prompt as well.</string>
+    <string name="settings_updates_sub">Shows what\'s new and offers to update when there\'s a new version.</string>
+    <string name="settings_check_now">Check now</string>
+    <string name="settings_checking">Checking…</string>
+    <string name="settings_up_to_date">Up to date (%1$s)</string>
+    <string name="settings_check_again">Check again</string>
+    <string name="settings_version_available">Version %1$s is available</string>
+    <string name="settings_download_install">Download and install</string>
+    <string name="settings_whats_new">What\'s new</string>
+    <string name="settings_downloading">Downloading %1$s…</string>
+
+    <string name="settings_sec_troubleshoot">Troubleshooting</string>
+    <string name="settings_activity_log">Activity log</string>
+    <string name="settings_activity_log_sub">What BetterSuspend did, newest first</string>
+    <string name="settings_activity_empty">Nothing yet.</string>
+    <string name="settings_copy_diag">Copy diagnostics</string>
+    <string name="settings_copy_diag_sub">Settings, status and recent sleeps, for a bug report</string>
+    <string name="settings_revert">Revert everything to stock</string>
+    <string name="settings_revert_sub">Switch off and put the Thor\'s own settings back</string>
+    <string name="settings_revert_confirm">Revert</string>
+    <string name="settings_revert_title">Revert everything to stock?</string>
+    <string name="settings_revert_text">BetterSuspend switches off, and every system setting it changed goes back to how the Thor shipped.</string>
+
+    <string name="settings_sec_about">About</string>
+    <string name="settings_about_sub">MIT licence · github.com/acrylicus/BetterSuspend</string>
+    <string name="settings_grace_sub">Change it under Sleep</string>
+
+    <!-- Update Dialog -->
+    <string name="update_title">Update available</string>
+    <string name="update_whats_new_in">What\'s new in %1$s</string>
+    <string name="update_downloading">Downloading…</string>
+    <string name="update_skip">Skip this version</string>
+    <string name="update_later">Later</string>
+    <string name="update_action">Update</string>
+
+    <!-- Service -->
+    <string name="notif_channel_status">Status</string>
+    <string name="notif_channel_summary">After each sleep</string>
+    <string name="notif_channel_alert">Can\'t sleep, or draining fast</string>
+    <string name="notif_starting">Starting</string>
+    <string name="notif_active">Active</string>
 </resources>

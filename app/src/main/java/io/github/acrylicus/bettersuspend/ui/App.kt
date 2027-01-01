@@ -45,22 +45,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.annotation.StringRes
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.platform.LocalLifecycleOwner  // the lifecycle-compose one finds this by reflection on Compose 1.6, which R8 strips
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.acrylicus.bettersuspend.R
 import kotlinx.coroutines.delay
 
-enum class Tab(val label: String, val icon: ImageVector) {
-    Home("Home", Icons.Outlined.Home),
-    Sleep("Sleep", Icons.Outlined.Bedtime),
-    Lid("Lid", Icons.Outlined.Laptop),
-    Apps("Apps", Icons.Outlined.Apps),
-    Stats("Stats", Icons.Outlined.BarChart),
-    Settings("Settings", Icons.Outlined.Settings),
+enum class Tab(@StringRes val labelRes: Int, val icon: ImageVector) {
+    Home(R.string.tab_home, Icons.Outlined.Home),
+    Sleep(R.string.tab_sleep, Icons.Outlined.Bedtime),
+    Lid(R.string.tab_lid, Icons.Outlined.Laptop),
+    Apps(R.string.tab_apps, Icons.Outlined.Apps),
+    Stats(R.string.tab_stats, Icons.Outlined.BarChart),
+    Settings(R.string.tab_settings, Icons.Outlined.Settings),
 }
 
 @Composable
@@ -95,7 +98,7 @@ fun App(model: Model, requestShizuku: () -> Unit) {
             bottomBar = {
                 if (!rail) NavigationBar {
                     Tab.entries.forEach { t ->
-                        NavigationBarItem(selected = tab == t, onClick = { tab = t }, icon = { Icon(t.icon, null) }, label = { Text(t.label) })
+                        NavigationBarItem(selected = tab == t, onClick = { tab = t }, icon = { Icon(t.icon, null) }, label = { Text(stringResource(t.labelRes)) })
                     }
                 }
             },
@@ -104,7 +107,7 @@ fun App(model: Model, requestShizuku: () -> Unit) {
                 if (rail) NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Spacer(Modifier.height(8.dp))
                     Tab.entries.forEach { t ->
-                        NavigationRailItem(selected = tab == t, onClick = { tab = t }, icon = { Icon(t.icon, null) }, label = { Text(t.label) })
+                        NavigationRailItem(selected = tab == t, onClick = { tab = t }, icon = { Icon(t.icon, null) }, label = { Text(stringResource(t.labelRes)) })
                     }
                 }
                 AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") { t ->
@@ -154,30 +157,30 @@ private fun Welcome(onAccept: () -> Unit) {
             ) {
                 item { MoonBadge(size = 56) }
                 item {
-                    Text("BetterSuspend", style = MaterialTheme.typography.displaySmall)
+                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.displaySmall)
                     Text(
-                        "Close the lid, and the Thor sleeps properly without killing the game you left open.",
+                        stringResource(R.string.welcome_subtitle),
                         style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 item {
                     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Bullet("Deep sleep a few seconds after the lid closes: days of standby instead of about one day.")
-                            Bullet("Wi-Fi, Bluetooth and background apps can pause while it sleeps, and come back on wake.")
-                            Bullet("Uses the Thor's own root service. Switching it off puts everything back to stock.")
+                            Bullet(stringResource(R.string.welcome_bullet_1))
+                            Bullet(stringResource(R.string.welcome_bullet_2))
+                            Bullet(stringResource(R.string.welcome_bullet_3))
                         }
                     }
                 }
                 item {
                     SwitchRow(
-                        "I understand, and I use this at my own risk", ticked, { ticked = it },
-                        subtitle = "It changes Android system settings with root access. It has been tested on one Thor (firmware 1.0.0.377). It can't damage the device."
+                        stringResource(R.string.welcome_ack_title), ticked, { ticked = it },
+                        subtitle = stringResource(R.string.welcome_ack_subtitle)
                     )
                 }
                 item {
                     androidx.compose.material3.Button(onClick = onAccept, enabled = ticked, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                        Text("Continue")
+                        Text(stringResource(R.string.action_continue))
                     }
                 }
             }
@@ -211,21 +214,19 @@ private fun SetupChoice(onRecommended: () -> Unit, onConfigure: () -> Unit) {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.widthIn(max = 640.dp).padding(24.dp)) {
             Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("How do you want to set it up?", style = MaterialTheme.typography.headlineSmall)
+                Text(stringResource(R.string.setup_title), style = MaterialTheme.typography.headlineSmall)
                 Choice(
-                    "Use recommended settings",
-                    "I don't care, I just want the best possible battery while asleep.",
+                    stringResource(R.string.setup_recommended_title),
+                    stringResource(R.string.setup_recommended_desc),
                     primary = true, onClick = onRecommended
                 )
                 Choice(
-                    "Configure BetterSuspend",
-                    "I want to set this up in a certain way.",
+                    stringResource(R.string.setup_configure_title),
+                    stringResource(R.string.setup_configure_desc),
                     primary = false, onClick = onConfigure
                 )
                 Text(
-                    "Recommended turns on deep sleep (your game stays open), turns Wi-Fi, Bluetooth, location and scanning off and Battery Saver on " +
-                        "while it sleeps, sends it back to sleep if it wakes under a closed lid, and pauses supported apps. " +
-                        "Everything is put back when it wakes. You can change any of it later.",
+                    stringResource(R.string.setup_note),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

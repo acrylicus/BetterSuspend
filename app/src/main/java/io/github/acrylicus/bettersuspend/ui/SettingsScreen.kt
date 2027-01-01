@@ -36,8 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.acrylicus.bettersuspend.BuildConfig
+import io.github.acrylicus.bettersuspend.R
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -51,92 +53,100 @@ fun SettingsScreen(model: Model, requestShizuku: () -> Unit) {
     var confirmRevert by remember { mutableStateOf(false) }
     val c = LocalContext.current
 
-    Page("Settings") {
+    Page(stringResource(R.string.settings_title)) {
         item {
-            Section("Protection", footer = "These keep a suspended game alive in deep sleep on the Thor.") {
-                SwitchRow("Block the idle-time app recompile", cfg.blockRecompile, { model.set("block_recompile", it) }, Icons.Outlined.Build,
-                    "When deep sleep starts, Qualcomm's software recompiles apps, and the memory that takes closes a suspended game. This stops it.")
+            Section(stringResource(R.string.settings_sec_protection), footer = stringResource(R.string.settings_sec_protection_footer)) {
+                SwitchRow(stringResource(R.string.settings_block_recompile), cfg.blockRecompile, { model.set("block_recompile", it) }, Icons.Outlined.Build,
+                    stringResource(R.string.settings_block_recompile_sub))
                 RowDivider()
-                ChoiceRow("First catch-up after", listOf(24 to "24 h", 12 to "12 h", 6 to "6 h", 0 to "Stock"), cfg.idleHours,
+                ChoiceRow(stringResource(R.string.settings_first_catchup), listOf(
+                    24 to stringResource(R.string.unit_h_int, 24),
+                    12 to stringResource(R.string.unit_h_int, 12),
+                    6 to stringResource(R.string.unit_h_int, 6),
+                    0 to stringResource(R.string.settings_stock)
+                ), cfg.idleHours,
                     { model.set("idle_hours", it.toString()) },
-                    subtitle = "While asleep, Android wakes now and then to run everything it held back, and that rush can close your game. This sets when the first one comes. Stock is about an hour.")
+                    subtitle = stringResource(R.string.settings_first_catchup_sub))
                 RowDivider()
-                SwitchRow("Pause after a firmware update", cfg.fwGuard, { model.set("fw_guard", it) }, Icons.Outlined.Shield,
-                    "The fixes depend on this firmware. After an update, deep sleep stays off until you switch it on again.")
+                SwitchRow(stringResource(R.string.settings_fw_guard), cfg.fwGuard, { model.set("fw_guard", it) }, Icons.Outlined.Shield,
+                    stringResource(R.string.settings_fw_guard_sub))
                 RowDivider()
-                SwitchRow("Start at boot", cfg.startAtBoot, { model.set("start_at_boot", it) }, Icons.Outlined.PowerSettingsNew)
+                SwitchRow(stringResource(R.string.settings_start_at_boot), cfg.startAtBoot, { model.set("start_at_boot", it) }, Icons.Outlined.PowerSettingsNew)
                 RowDivider()
-                InfoRow("Safe from Game Assistant's cleaning", if (st.gate?.protected == true) "Yes" else "No", Icons.Outlined.Security,
-                    "AYN's Game Assistant stops background apps; BetterSuspend adds itself to its keep list.")
+                InfoRow(stringResource(R.string.settings_safe_from_ga), stringResource(if (st.gate?.protected == true) R.string.common_yes else R.string.common_no), Icons.Outlined.Security,
+                    stringResource(R.string.settings_safe_from_ga_sub))
             }
         }
         item {
-            Section("Root access") {
-                ChoiceRow("How BetterSuspend gets root", listOf("auto" to "Automatic", "pservice" to "AYN service", "shizuku" to "Shizuku"),
+            Section(stringResource(R.string.settings_sec_root)) {
+                ChoiceRow(stringResource(R.string.settings_root_how), listOf(
+                    "auto" to stringResource(R.string.settings_root_auto),
+                    "pservice" to stringResource(R.string.settings_root_ayn),
+                    "shizuku" to stringResource(R.string.settings_root_shizuku)
+                ),
                     cfg.backend, { model.set("backend", it) })
                 RowDivider()
-                InfoRow("Now using", st.root ?: "Nothing", Icons.Outlined.Security,
+                InfoRow(stringResource(R.string.settings_root_using), st.root ?: stringResource(R.string.settings_root_nothing), Icons.Outlined.Security,
                     when {
                         st.root != null -> null
-                        st.shizukuRunning -> "Shizuku is running but hasn't been granted to BetterSuspend."
-                        else -> (st.rootProblem ?: "The AYN root service didn't answer.") + " Shizuku isn't running."
+                        st.shizukuRunning -> stringResource(R.string.settings_root_shizuku_ungranted)
+                        else -> (st.rootProblem ?: stringResource(R.string.hero_root_default_problem)) + " " + stringResource(R.string.settings_root_shizuku_stopped)
                     })
                 if (st.root == null && st.shizukuRunning) Row(Modifier.padding(start = 72.dp, bottom = 12.dp)) {
-                    Button(onClick = requestShizuku) { Text("Grant Shizuku access") }
+                    Button(onClick = requestShizuku) { Text(stringResource(R.string.settings_grant_shizuku)) }
                 }
             }
         }
         item {
-            Section("Updates") {
-                SwitchRow("Check for updates when opened", cfg.checkUpdates, { model.set("check_updates", it) }, Icons.Outlined.SystemUpdate,
-                    if (model.viaObtainium) "Installed with Obtainium, which tells you about new versions; BetterSuspend won't prompt as well."
-                    else "Shows what's new and offers to update when there's a new version.")
+            Section(stringResource(R.string.settings_sec_updates)) {
+                SwitchRow(stringResource(R.string.settings_check_updates), cfg.checkUpdates, { model.set("check_updates", it) }, Icons.Outlined.SystemUpdate,
+                    stringResource(if (model.viaObtainium) R.string.settings_updates_obtainium else R.string.settings_updates_sub))
                 RowDivider()
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     when (val u = update) {
-                        UpdateState.Idle -> OutlinedButton(onClick = { model.checkUpdate() }) { Text("Check now") }
-                        UpdateState.Checking -> Text("Checking…", style = MaterialTheme.typography.bodyMedium)
+                        UpdateState.Idle -> OutlinedButton(onClick = { model.checkUpdate() }) { Text(stringResource(R.string.settings_check_now)) }
+                        UpdateState.Checking -> Text(stringResource(R.string.settings_checking), style = MaterialTheme.typography.bodyMedium)
                         UpdateState.UpToDate -> Row {
-                            Text("Up to date (${BuildConfig.VERSION_NAME})", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(top = 10.dp))
-                            TextButton(onClick = { model.checkUpdate() }) { Text("Check again") }
+                            Text(stringResource(R.string.settings_up_to_date, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(top = 10.dp))
+                            TextButton(onClick = { model.checkUpdate() }) { Text(stringResource(R.string.settings_check_again)) }
                         }
                         is UpdateState.Available -> Column {
-                            Text("Version ${u.r.version} is available", style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.settings_version_available, u.r.version), style = MaterialTheme.typography.bodyLarge)
                             u.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
                             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Button(onClick = { model.installUpdate(u.r) }) { Text("Download and install") }
-                                TextButton(onClick = { model.showWhatsNew() }, modifier = Modifier.padding(start = 8.dp)) { Text("What's new") }
+                                Button(onClick = { model.installUpdate(u.r) }) { Text(stringResource(R.string.settings_download_install)) }
+                                TextButton(onClick = { model.showWhatsNew() }, modifier = Modifier.padding(start = 8.dp)) { Text(stringResource(R.string.settings_whats_new)) }
                             }
                         }
                         is UpdateState.Downloading -> Column {
-                            Text("Downloading ${u.r.version}…", style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.settings_downloading, u.r.version), style = MaterialTheme.typography.bodyMedium)
                             LinearProgressIndicator(progress = { u.progress }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                         }
                         is UpdateState.Failed -> Row {
                             Text(u.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.weight(1f).padding(top = 10.dp))
-                            TextButton(onClick = { model.checkUpdate() }) { Text("Try again") }
+                            TextButton(onClick = { model.checkUpdate() }) { Text(stringResource(R.string.action_try_again)) }
                         }
                     }
                 }
             }
         }
         item {
-            Section("Troubleshooting") {
-                InfoRow("Activity log", null, Icons.Outlined.ListAlt, "What BetterSuspend did, newest first") { showLog = true }
+            Section(stringResource(R.string.settings_sec_troubleshoot)) {
+                InfoRow(stringResource(R.string.settings_activity_log), null, Icons.Outlined.ListAlt, stringResource(R.string.settings_activity_log_sub)) { showLog = true }
                 RowDivider()
-                InfoRow("Copy diagnostics", null, Icons.Outlined.ContentCopy, "Settings, status and recent sleeps, for a bug report") { model.copyDiagnostics() }
+                InfoRow(stringResource(R.string.settings_copy_diag), null, Icons.Outlined.ContentCopy, stringResource(R.string.settings_copy_diag_sub)) { model.copyDiagnostics() }
                 RowDivider()
-                InfoRow("Revert everything to stock", null, Icons.Outlined.RestartAlt, "Switch off and put the Thor's own settings back") { confirmRevert = true }
+                InfoRow(stringResource(R.string.settings_revert), null, Icons.Outlined.RestartAlt, stringResource(R.string.settings_revert_sub)) { confirmRevert = true }
             }
         }
         item {
-            Section("About") {
-                InfoRow("BetterSuspend ${BuildConfig.VERSION_NAME}", null, Icons.Outlined.Info, "MIT licence · github.com/acrylicus/BetterSuspend") {
+            Section(stringResource(R.string.settings_sec_about)) {
+                InfoRow("${stringResource(R.string.app_name)} ${BuildConfig.VERSION_NAME}", null, Icons.Outlined.Info, stringResource(R.string.settings_about_sub)) {
                     c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/acrylicus/BetterSuspend")))
                 }
                 RowDivider()
-                InfoRow("Grace period", "${cfg.graceS} s", Icons.Outlined.Timer, "Change it under Sleep")
+                InfoRow(stringResource(R.string.sleep_grace_period), stringResource(R.string.unit_s_int, cfg.graceS), Icons.Outlined.Timer, stringResource(R.string.settings_grace_sub))
             }
         }
     }
@@ -144,10 +154,10 @@ fun SettingsScreen(model: Model, requestShizuku: () -> Unit) {
     if (showLog) LogDialog(model) { showLog = false }
     if (confirmRevert) AlertDialog(
         onDismissRequest = { confirmRevert = false },
-        confirmButton = { TextButton(onClick = { model.revertToStock(); confirmRevert = false }) { Text("Revert") } },
-        dismissButton = { TextButton(onClick = { confirmRevert = false }) { Text("Cancel") } },
-        title = { Text("Revert everything to stock?") },
-        text = { Text("BetterSuspend switches off, and every system setting it changed goes back to how the Thor shipped.") }
+        confirmButton = { TextButton(onClick = { model.revertToStock(); confirmRevert = false }) { Text(stringResource(R.string.settings_revert_confirm)) } },
+        dismissButton = { TextButton(onClick = { confirmRevert = false }) { Text(stringResource(R.string.action_cancel)) } },
+        title = { Text(stringResource(R.string.settings_revert_title)) },
+        text = { Text(stringResource(R.string.settings_revert_text)) }
     )
 }
 
@@ -157,11 +167,11 @@ private fun LogDialog(model: Model, onClose: () -> Unit) {
     val fmt = remember { SimpleDateFormat("d MMM HH:mm:ss", Locale.getDefault()) }
     AlertDialog(
         onDismissRequest = onClose,
-        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
-        dismissButton = { TextButton(onClick = { model.clearLog() }) { Text("Clear") } },
-        title = { Text("Activity log") },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.action_close)) } },
+        dismissButton = { TextButton(onClick = { model.clearLog() }) { Text(stringResource(R.string.action_clear)) } },
+        title = { Text(stringResource(R.string.settings_activity_log)) },
         text = {
-            if (log.isEmpty()) Text("Nothing yet.")
+            if (log.isEmpty()) Text(stringResource(R.string.settings_activity_empty))
             else LazyColumn(Modifier.heightIn(max = 360.dp)) {
                 items(log) { e ->
                     Column(Modifier.padding(vertical = 6.dp)) {
